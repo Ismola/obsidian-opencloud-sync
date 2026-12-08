@@ -7,14 +7,14 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **31 tests passed, 0 failed**. The suite covers:
+`npm test`: **32 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
 - New files and edits in both directions, persisted caches, offline edits,
   and warm restarts.
 - Simultaneous edits, preserved conflict copies, explicit conflict resolution,
-  and edits occurring during downloads.
+  and edits occurring during downloads or before a vault write promise resolves.
 - Atomic creation and conditional-update safeguards.
 - Opt-in deletions, archival, and images absent from the local vault.
 - Permission failures, malformed XML, and recovery after a process restart

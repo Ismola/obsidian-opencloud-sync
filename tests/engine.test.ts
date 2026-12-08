@@ -154,3 +154,11 @@ test('a failed local trash operation resumes after restart',async()=>{
 test('custom configuration directories are excluded from rules and traversal',()=>{
   const rules=new Rules(settings().rules,['Settings']);assert.equal(rules.mode('Settings/plugin/readme.md'),'ignore');assert.equal(rules.skipDirectory('Settings'),true);assert.equal(rules.mode('notes/Settings.md'),'both');
 });
+test('an edit emitted before the local write promise resolves stays queued',async()=>{
+  const {engine,local,remote}=fixture();remote.set('note.md','first');await success(engine);
+  const original=local.write.bind(local);let edit=true;
+  local.write=async(path,bytes,expected)=>{await original(path,bytes,expected);if(path==='note.md'&&edit){edit=false;local.set(path,'typed just after download');}};
+  remote.set('note.md','remote update');await success(engine);
+  assert.equal(local.text('note.md'),'typed just after download');assert.ok(engine.pending>0);
+  await success(engine);assert.equal(new TextDecoder().decode(remote.files.get('note.md')),'typed just after download');
+});

@@ -144,7 +144,14 @@ export class SyncEngine {
     }
     const expected=current?await this.local.read(path):null;
     if(expected&&await hash(expected)!==expectedLocalHash){this.mark(path);return;}
-    await this.local.write(path,content,expected);await this.baseline(path,await hash(content),etag);this.progress.downloads++;
+    await this.local.write(path,content,expected);
+    const receivedHash=await hash(content);
+    // A vault adapter can emit an editor change before its write promise
+    // resolves. Verify again after leaving the adapter's suppression window.
+    if(await hash(await this.local.read(path))!==receivedHash) {
+      this.state.baselines[path]={hash:receivedHash,etag,mtime:-1,size:content.length};this.mark(path);
+    } else await this.baseline(path,receivedHash,etag);
+    this.progress.downloads++;
   }
   private async conflict(path:string,localHash:string,etag:string,download:boolean,content?:Uint8Array):Promise<void> {
     let copyPath='';
