@@ -17,11 +17,17 @@ export interface RemoteEntry { path: string; etag: string; directory: boolean; s
 export interface LocalEntry { path: string; mtime: number; size: number; embedded: boolean }
 export interface Baseline { hash: string; etag: string; mtime: number; size: number }
 export interface DirectoryCache { etag: string; children: RemoteEntry[] }
+export interface Discovery {
+  pending: {path: string; expected: string}[];
+  directories: Record<string, DirectoryCache | null>;
+  scanned: number;
+}
 export interface Conflict { path: string; localHash: string; remoteEtag: string; copyPath: string; at: number }
 export interface State {
   version: 1; target: string; baselines: Record<string, Baseline>;
   directories: Record<string, DirectoryCache>; conflicts: Record<string, Conflict>;
   capabilities: boolean; lastSuccess: number;
+  discovery?: Discovery;
 }
 export function emptyState(target: string): State {
   return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0};
@@ -36,9 +42,11 @@ export interface TransferResponse { status: number; headers: Record<string, stri
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
 export type Transport = (request: TransferRequest) => Promise<TransferResponse>;
 export interface Progress {
-  phase: 'paused' | 'idle' | 'checking' | 'uploading' | 'downloading' | 'error';
+  phase: 'paused' | 'idle' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
   current: string; done: number; total: number; uploads: number; downloads: number;
   requests: number; bytes: number; elapsedMs: number; lastSuccess: number;
   conflicts: number; error: string;
+  scanCurrent: string; foldersScanned: number; foldersPending: number;
+  discovered: number; scanComplete: boolean;
 }
-export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:''});
+export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:'',scanCurrent:'',foldersScanned:0,foldersPending:0,discovered:0,scanComplete:true});

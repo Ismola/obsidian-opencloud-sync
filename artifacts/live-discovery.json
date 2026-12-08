@@ -1,0 +1,19 @@
+{
+  "version": "0.1.2",
+  "date": "2026-12-08T17:37:49.729Z",
+  "target": "Real OpenCloud NAS, isolated development folder; in-memory local vault",
+  "folders": 96,
+  "notes": 2,
+  "ignoredImages": 20,
+  "firstDownloadMs": 5528,
+  "foldersListedBeforePause": 1,
+  "resumeMs": 12076,
+  "resumedWithoutRootRelisting": true,
+  "remoteImagesDownloaded": 0,
+  "warmIdleRequests": 1,
+  "passed": true,
+  "limitations": [
+    "15,000-folder Space-root regression is synthetic, not a production NAS benchmark.",
+    "Physical mobile hardware is not exercised."
+  ]
+}

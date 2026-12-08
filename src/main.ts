@@ -14,6 +14,7 @@ export default class OpenCloudSync extends Plugin {
   private status!:HTMLElement;private timer:number|undefined;private debounce:number|undefined;
   private renderTimer:number|undefined;private lastEvent='';private stopping=false;
   private saved:State|undefined;private writeQueue:Promise<void>=Promise.resolve();
+  private configuration:Promise<void>=Promise.resolve();private generation=0;
   private get statePath():string{return normalizePath((this.manifest.dir??this.app.vault.configDir+'/plugins/'+this.manifest.id)+'/state-v1.json');}
   async onload():Promise<void> {
     const savedSettings=await this.loadData() as Partial<Settings>|null;
@@ -66,17 +67,19 @@ export default class OpenCloudSync extends Plugin {
     this.writeQueue=task;return task;
   }
   private async start():Promise<void> {
+    const generation=++this.generation;
     this.stopping=false;
     if(!this.settings.enabled){this.update({...idleProgress(),phase:'paused'});return;}
     const token=this.app.secretStorage.getSecret(this.settings.secretName);
     if(!token)throw new Error('Select an OpenCloud app token from the Obsidian keychain.');
     new Rules(this.settings.rules);
     this.saved=await this.readState();
+    if(this.stopping||generation!==this.generation)return;
     this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
       const response=await requestUrl({...request,throw:false});
       return {status:response.status,headers:response.headers,data:response.arrayBuffer};
     },this.saved,state=>this.persist(state),progress=>this.update(progress));
-    this.armPoll();await this.syncNow();
+    this.armPoll();void this.syncNow();
   }
   private armPoll():void {
     if(this.timer!==undefined)window.clearTimeout(this.timer);
@@ -99,7 +102,7 @@ export default class OpenCloudSync extends Plugin {
     const state=progress.phase==='error'?'error':progress.phase==='paused'?'paused':progress.phase==='idle'?(progress.conflicts?`${progress.conflicts} conflicts`:'up to date'):progress.phase;
     this.status?.setText('OpenCloud: '+state);
     const event=progress.phase+':'+progress.current;
-    if(progress.current&&event!==this.lastEvent) {
+    if(progress.current&&(progress.phase==='uploading'||progress.phase==='downloading')&&event!==this.lastEvent) {
       this.history.unshift({at:Date.now(),phase:progress.phase,path:progress.current});this.history=this.history.slice(0,30);this.lastEvent=event;
     }
     if(this.renderTimer===undefined)this.renderTimer=window.setTimeout(()=>{
@@ -112,8 +115,12 @@ export default class OpenCloudSync extends Plugin {
     settings.pollSeconds=Math.max(1,Math.min(300,Number(settings.pollSeconds)||3));
     settings.debounceMs=Math.max(200,Math.min(5000,Number(settings.debounceMs)||600));
     settings.concurrency=Math.max(1,Math.min(8,Number(settings.concurrency)||4));
-    await this.stop();this.settings=structuredClone(settings);await this.saveData(this.settings);this.engine=null;
-    await this.start().catch(error=>this.showError(error));
+    const next=structuredClone(settings);
+    const task=this.configuration.catch(()=>undefined).then(async()=>{
+      await this.stop();this.settings=next;await this.saveData(this.settings);this.engine=null;
+      await this.start().catch(error=>this.showError(error));
+    });
+    this.configuration=task;await task;
   }
   async toggle():Promise<void>{await this.configure({...this.settings,enabled:!this.settings.enabled});}
   async openStatus():Promise<void> {
@@ -127,7 +134,7 @@ export default class OpenCloudSync extends Plugin {
     app.setting?.open();app.setting?.openTabById(this.manifest.id);
   }
   private async stop():Promise<void> {
-    this.stopping=true;
+    this.stopping=true;this.generation++;
     if(this.timer!==undefined)window.clearTimeout(this.timer);
     if(this.debounce!==undefined)window.clearTimeout(this.debounce);
     this.engine?.stop();await this.engine?.flush();await this.writeQueue.catch(()=>undefined);

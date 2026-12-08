@@ -1,66 +1,102 @@
-import { DavClient } from './dav';
+import { DavClient, DavError } from './dav';
 import { Rules } from './rules';
 import type { DirectoryCache, RemoteEntry, State } from './types';
 
-/** Transactional directory discovery. Unchanged trees use one metadata request. */
+export interface ScanProgress { current:string; scanned:number; pending:number; found:number }
+export interface ScanResult { changed:Set<string>; complete:boolean; checkpoint:boolean }
+
+/** Bounded, resumable discovery. Partial listings never authorize deletions. */
 export class RemoteTree {
   readonly files=new Map<string,RemoteEntry>();
+  static readonly batchSize=32;
   constructor(private client:DavClient,private state:State,private rules:Rules) {
-    for(const cache of Object.values(state.directories))for(const entry of cache.children)if(!entry.directory&&!rules.skipDirectory(entry.path.includes('/')?entry.path.slice(0,entry.path.lastIndexOf('/')):''))this.files.set(entry.path,entry);
+    for(const cache of Object.values(state.directories))this.load(cache);
+    for(const cache of Object.values(state.discovery?.directories??{}))if(cache)this.load(cache);
   }
-  invalidate():void {this.state.directories={};}
-  async scan():Promise<Set<string>> {
-    const root=await this.client.stat('');if(!root?.directory)throw new Error('The selected remote folder is unavailable.');
-    if(this.state.directories['']?.etag===root.etag)return new Set();
-    const changed=new Set<string>();
-    const rebuilding=!this.state.directories[''];
-    if(rebuilding)for(const path of [...this.files.keys(),...Object.keys(this.state.baselines)])changed.add(path);
-    const pendingDirectories=new Map<string,DirectoryCache|null>();
-    const pendingFiles=new Map<string,RemoteEntry|null>();
+  private keep(entry:RemoteEntry):boolean {
+    return entry.directory || this.rules.download(entry.path) || !!this.state.baselines[entry.path];
+  }
+  private load(cache:DirectoryCache):void {
+    // Older caches may include every image and unrelated file on the NAS.
+    cache.children=cache.children.filter(entry=>this.keep(entry));
+    for(const entry of cache.children)if(!entry.directory&&!this.rules.skipDirectory(entry.path.includes('/')?entry.path.slice(0,entry.path.lastIndexOf('/')):''))this.files.set(entry.path,entry);
+  }
+  invalidate():void {this.state.directories={};delete this.state.discovery;this.files.clear();}
+  get incomplete():boolean {return !!this.state.discovery;}
+  async scan(notify:(progress:ScanProgress)=>void=()=>{}):Promise<ScanResult> {
+    if(!this.state.discovery) {
+      const root=await this.client.stat('');if(!root?.directory)throw new Error('The selected remote folder is unavailable.');
+      if(this.state.directories['']?.etag===root.etag)return {changed:new Set(),complete:true,checkpoint:false};
+      this.state.discovery={pending:[{path:'',expected:root.etag}],directories:{},scanned:0};
+    }
+    const discovery=this.state.discovery;
+    // A failed batch leaves its previous checkpoint and complete tree intact.
+    const queue=discovery.pending.slice();let head=0;let launched=0;let scanned=0;
+    const patches:Record<string,DirectoryCache|null>={};
+    const changed=new Set<string>();const found=new Map<string,RemoteEntry>();let newFiles=0;
+    const cache=(path:string):DirectoryCache|undefined=>{
+      if(Object.prototype.hasOwnProperty.call(patches,path))return patches[path]??undefined;
+      if(Object.prototype.hasOwnProperty.call(discovery.directories,path))return discovery.directories[path]??undefined;
+      return this.state.directories[path];
+    };
     const drop=(prefix:string)=>{
-      for(const path of this.files.keys())if(path===prefix||path.startsWith(prefix+'/')){pendingFiles.set(path,null);changed.add(path);}
-      for(const path of Object.keys(this.state.directories))if(path===prefix||path.startsWith(prefix+'/'))pendingDirectories.set(path,null);
+      for(const path of new Set([...Object.keys(this.state.directories),...Object.keys(discovery.directories),...Object.keys(patches)]))
+        if(path===prefix||path.startsWith(prefix+'/'))patches[path]=null;
     };
-    const queue:{path:string;expected:string}[]=[{path:'',expected:root.etag}];
     const visit=async(path:string,expected:string):Promise<void>=>{
-      const old=this.state.directories[path];if(old?.etag===expected)return;
-      const entries=await this.client.list(path);
+      const old=cache(path);if(old?.etag===expected)return;
+      let entries:RemoteEntry[];
+      try {entries=await this.client.list(path);} catch(error) {
+        // A folder may disappear while a large resumable traversal is running.
+        // Only its confirmed 404 is handled here; permissions and malformed
+        // responses still abort the batch without changing the complete tree.
+        if(path&&error instanceof DavError&&error.status===404){drop(path);scanned++;return;}
+        throw error;
+      }
       const self=entries.find(e=>e.path===path);if(!self?.directory)throw new Error('Incomplete folder metadata.');
-      const children=entries.filter(e=>e.path!==path&&!this.rules.skipDirectory(e.directory?e.path:(e.path.includes('/')?e.path.slice(0,e.path.lastIndexOf('/')):'')));
-      const oldByPath=new Map(old?.children.map(e=>[e.path,e])??[]);
+      const children=entries.filter(e=>e.path!==path&&this.keep(e)&&!this.rules.skipDirectory(e.directory?e.path:(e.path.includes('/')?e.path.slice(0,e.path.lastIndexOf('/')):'')));
+      const previous=new Map(old?.children.map(e=>[e.path,e])??[]);
       const nextPaths=new Set(children.map(e=>e.path));
-      for(const previous of old?.children??[])if(!nextPaths.has(previous.path)) {
-        if(previous.directory)drop(previous.path);else{changed.add(previous.path);pendingFiles.set(previous.path,null);}
-      }
+      for(const entry of old?.children??[])if(entry.directory&&!nextPaths.has(entry.path))drop(entry.path);
       for(const entry of children) {
-        const previous=oldByPath.get(entry.path);
+        const before=previous.get(entry.path);
         if(entry.directory) {
-          if(previous&&!previous.directory){pendingFiles.set(entry.path,null);changed.add(entry.path);}
-          if(this.state.directories[entry.path]?.etag!==entry.etag)queue.push({path:entry.path,expected:entry.etag});
+          if(cache(entry.path)?.etag!==entry.etag)queue.push({path:entry.path,expected:entry.etag});
         } else {
-          if(previous?.directory)drop(previous.path);
-          if(!previous||previous.etag!==entry.etag){changed.add(entry.path);pendingFiles.set(entry.path,entry);}
+          if(before?.directory)drop(before.path);
+          if(!this.files.has(entry.path)&&!found.has(entry.path))newFiles++;
+          found.set(entry.path,entry);
+          if(!before||before.etag!==entry.etag)changed.add(entry.path);
         }
       }
-      pendingDirectories.set(path,{etag:self.etag,children});
+      patches[path]={etag:self.etag,children};scanned++;
+      notify({current:path,scanned:discovery.scanned+scanned,pending:queue.length-head,found:this.files.size+newFiles});
     };
-    // A single queue bounds discovery across the entire tree, including deep
-    // hierarchies, rather than multiplying concurrency at every depth.
+    notify({current:'',scanned:discovery.scanned,pending:queue.length,found:this.files.size});
     await new Promise<void>((resolve,reject)=>{
-      let active=0;let failure:unknown;
+      let active=0;let failure:Error|undefined;
       const pump=()=>{
-        while(active<this.client.settings.concurrency&&queue.length&&!failure) {
-          const next=queue.shift()!;active++;
-          void visit(next.path,next.expected).then(()=>{active--;pump();},error=>{failure=error;active--;pump();});
+        const limit=discovery.scanned===0?1:RemoteTree.batchSize;
+        while(active<this.client.settings.concurrency&&head<queue.length&&launched<limit&&!failure) {
+          const next=queue[head++]!;active++;launched++;
+          void visit(next.path,next.expected).then(()=>{active--;pump();},error=>{failure=error instanceof Error?error:new Error('Folder discovery failed.');active--;pump();});
         }
-        if(!active){if(failure)reject(failure);else if(!queue.length)resolve();}
+        if(!active){if(failure)reject(failure);else resolve();}
       };
       pump();
     });
-    // Commit only when every requested listing has passed validation.
-    if(rebuilding)this.files.clear();
-    for(const [path,entry] of pendingFiles)if(entry)this.files.set(path,entry);else this.files.delete(path);
-    for(const [path,cache]of pendingDirectories)if(cache)this.state.directories[path]=cache;else delete this.state.directories[path];
-    return changed;
+    Object.assign(discovery.directories,patches);discovery.pending=queue.slice(head);discovery.scanned+=scanned;
+    for(const [path,entry]of found)this.files.set(path,entry);
+    if(discovery.pending.length)return {changed,complete:false,checkpoint:true};
+    // Only a complete traversal makes absence authoritative.
+    const oldFiles=new Set<string>();
+    for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory)oldFiles.add(entry.path);
+    for(const [path,directory]of Object.entries(discovery.directories))if(directory)this.state.directories[path]=directory;else delete this.state.directories[path];
+    const present=new Set<string>();
+    for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory){present.add(entry.path);this.files.set(entry.path,entry);}
+    for(const path of oldFiles)if(!present.has(path)){this.files.delete(path);changed.add(path);}
+    for(const path of Object.keys(this.state.baselines))if(!this.files.has(path))changed.add(path);
+    delete this.state.discovery;
+    return {changed,complete:true,checkpoint:true};
   }
 }

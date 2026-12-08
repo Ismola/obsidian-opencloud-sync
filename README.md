@@ -11,6 +11,8 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
   changes while Obsidian is open.
 - Uses persistent **folder ETags**: an unchanged remote tree needs one metadata
   request, regardless of the number of cached notes.
+- Transfers discovered notes before the full initial folder scan finishes,
+  shows discovery progress, and resumes validated checkpoints after pausing.
 - Synchronizes `.md` and `.txt` in both directions by default.
 - Uploads locally embedded images without downloading images already on the NAS.
 - Lets you create ordered extension or regular-expression rules with **both
@@ -52,6 +54,7 @@ for your first connection. Run one synchronization tool per vault.
 2. Enter the server URL, Space ID, username and remote folder in plugin settings.
    A Space WebDAV URL looks like:
    `https://cloud.example.com/remote.php/dav/spaces/storage-id$space-id/`.
+   Use `/` as the remote folder to synchronize from the root of the Space.
 3. Select or create your app token in the Obsidian keychain control.
 4. Review the file rules, enable automatic synchronization, and select
    **Save and reconnect**.
@@ -114,6 +117,15 @@ and maximum concurrent operations **4**. These can be changed in settings.
   do not read or hash all notes, or rewrite the full state file.
 - The first sync still needs to discover the tree and download eligible notes.
   A flat folder containing thousands of files must be relisted when it changes.
+- During initial discovery, notes transfer after the root listing and then
+  between bounded batches of folder listings. The dashboard distinguishes
+  discovery from an empty transfer queue. Validated progress is checkpointed
+  periodically and on Pause; a restart can repeat the unfinished batch.
+- Choosing `/` means inspecting every non-excluded folder to find notes, even
+  folders that happen to contain only images. Extension filters limit file
+  transfers; a path exclusion such as `^Photos/` also skips that folder tree.
+  Excluded NAS files and remote-only upload images are not retained in the
+  global file cache.
 - Changes made directly on the NAS filesystem must first be detected by
   OpenCloud and reflected in its folder ETags. This plugin cannot detect changes
   the server itself has not indexed.

@@ -2,8 +2,8 @@ import { DavClient, DavError } from './dav';
 import { CONFLICT_DIR, Rules, safePath } from './rules';
 import { RemoteTree } from './tree';
 import { emptyState, idleProgress } from './types';
-import type { Baseline, Conflict, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
-import { hash, parallel } from './util';
+import type { Baseline, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
+import { hash, parallel, SyncStoppedError } from './util';
 
 export function targetKey(settings:Settings):string {
   return JSON.stringify([settings.url.replace(/\/+$/,''),settings.spaceId,settings.remotePath.replace(/^\/+|\/+$/g,''),settings.username,settings.rules]);
@@ -35,7 +35,7 @@ export class SyncEngine {
     const locals=this.local.list();const present=new Set<string>();
     for(const file of locals) {
       present.add(file.path);const base=this.state.baselines[file.path];
-      if(this.rules.mode(file.path)!=='ignore'&&(!base||base.mtime!==file.mtime||base.size!==file.size))this.mark(file.path);
+      if((this.rules.download(file.path)||this.rules.upload(file.path,file.embedded))&&(!base||base.mtime!==file.mtime||base.size!==file.size))this.mark(file.path);
     }
     for(const path of Object.keys(this.state.baselines))if(!present.has(path)||!this.tree.files.has(path))this.mark(path);
     // Resume remote files whose previous download failed before a restart.
@@ -47,33 +47,50 @@ export class SyncEngine {
     if(this.active)return this.active;
     this.active=this.cycle().finally(()=>{this.active=null;});return this.active;
   }
-  stop():void {this.disposed=true;}
+  stop():void {this.disposed=true;this.client.stop();}
   get running():boolean{return this.active!==null;}
   get pending():number{return this.dirty.size;}
   async flush():Promise<void>{await this.active;}
   private async cycle():Promise<void> {
-    this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',lastSuccess:this.state.lastSuccess};this.emit();
+    this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
     let needsSave=!this.initialized;
+    let lastCheckpoint=0;
     try {
       await this.initialize();
-      const previousRoot=this.state.directories['']?.etag;
-      const changed=await this.tree.scan();
-      needsSave ||= previousRoot!==this.state.directories['']?.etag;
-      for(const path of changed)this.mark(path);
-      const jobs=[...this.dirty.entries()];this.progress.total=jobs.length;
-      needsSave ||= jobs.length>0;
-      // Large remote disappearance must be reviewed rather than mass-deleted.
-      const disappeared=jobs.filter(([path])=>this.rules.mode(path)==='both'&&this.state.baselines[path]&&!this.tree.files.has(path));
-      if(this.settings.syncDeletions&&disappeared.length>=10&&disappeared.length>Object.keys(this.state.baselines).length/4)throw new Error('Many remote notes disappeared. Deletions are paused; review the server and disable deletion propagation.');
-      await parallel(jobs,this.settings.concurrency,async([path,revision])=>{
-        if(this.disposed)return;
-        try {await this.reconcile(path);if(this.dirty.get(path)===revision)this.dirty.delete(path);this.progress.done++;this.emit();}
-        catch(error){if(error instanceof DavError&&[409,412].includes(error.status))this.tree.invalidate();throw error;}
-      });
+      let complete=false;
+      do {
+        if(this.disposed)throw new SyncStoppedError();
+        this.progress.phase='discovering';this.progress.current='';this.emit();
+        const scan=await this.tree.scan(status=>{
+          this.progress.scanCurrent=status.current;this.progress.foldersScanned=status.scanned;
+          this.progress.foldersPending=status.pending;this.progress.discovered=status.found;this.progress.scanComplete=false;this.emit();
+        });
+        complete=scan.complete;needsSave ||= scan.checkpoint;
+        this.progress.scanComplete=complete;this.progress.foldersPending=this.state.discovery?.pending.length??0;
+        this.progress.discovered=this.tree.files.size;
+        for(const path of scan.changed)this.mark(path);
+        const jobs=[...this.dirty.entries()];this.progress.total+=jobs.length;
+        needsSave ||= jobs.length>0;
+        // Only complete discovery can authorize any deletion, including local
+        // removals. The mass-deletion guard runs before those jobs are scheduled.
+        const disappeared=jobs.filter(([path])=>this.rules.mode(path)==='both'&&this.state.baselines[path]&&!this.tree.files.has(path));
+        if(complete&&this.settings.syncDeletions&&disappeared.length>=10&&disappeared.length>Object.keys(this.state.baselines).length/4)throw new Error('Many remote notes disappeared. Deletions are paused; review the server and disable deletion propagation.');
+        await parallel(jobs,this.settings.concurrency,async([path,revision])=>{
+          if(this.disposed)throw new SyncStoppedError();
+          try {
+            if(await this.reconcile(path,complete)===false){this.progress.total--;return;}
+            if(this.dirty.get(path)===revision)this.dirty.delete(path);this.progress.done++;this.emit();
+          } catch(error){if(error instanceof DavError&&[409,412].includes(error.status))this.tree.invalidate();throw error;}
+        });
+        if(!complete&&needsSave&&(!lastCheckpoint||performance.now()-lastCheckpoint>=5000)) {
+          await this.persist(this.state);needsSave=false;lastCheckpoint=performance.now();
+        }
+      } while(!complete);
+      if(this.disposed)throw new SyncStoppedError();
       this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;
       this.progress.phase='idle';this.progress.current='';this.progress.error='';
     } catch(error) {
-      this.progress.phase='error';this.progress.error=error instanceof Error?error.message:'Synchronization failed.';
+      this.progress.phase=error instanceof SyncStoppedError?'paused':'error';this.progress.error=error instanceof SyncStoppedError?'':error instanceof Error?error.message:'Synchronization failed.';
     } finally {if(needsSave)await this.persist(this.state);this.emit();}
   }
   private async currentHash(path:string,entry:LocalEntry,base?:Baseline):Promise<string> {
@@ -85,12 +102,23 @@ export class SyncEngine {
     if(info)this.state.baselines[path]={hash:contentHash,etag,mtime:info.mtime,size:info.size};
     delete this.state.conflicts[path];
   }
-  private async reconcile(path:string):Promise<void> {
+  private async reconcile(path:string,discoveryComplete=true):Promise<void|false> {
     const mode=this.rules.mode(path);if(mode==='ignore')return;
-    const remote=this.tree.files.get(path);const local=await this.local.stat(path);const base=this.state.baselines[path];
-    if(this.state.conflicts[path])return;
+    let remote=this.tree.files.get(path);const local=await this.local.stat(path);const base=this.state.baselines[path];
     const canUpload=!!local&&this.rules.upload(path,this.local.embedded(path));
     const canDownload=this.rules.download(path);
+    if(!canUpload&&!canDownload)return;
+    if(!discoveryComplete&&!local&&(!remote||base))return false;
+    // Upload-only NAS assets are deliberately absent from the global index.
+    // Probe only a local file that may actually need uploading. During partial
+    // discovery, a missing cached path is not evidence of remote absence.
+    if(local&&(!remote&&(!discoveryComplete||mode==='upload'))) {
+      const metadata=await this.client.stat(path);
+      if(metadata?.directory)throw new Error('A remote folder occupies the path of a local file.');
+      remote=metadata??undefined;if(remote)this.tree.files.set(path,remote);
+    }
+    if(!discoveryComplete&&!remote&&base&&this.settings.syncDeletions)return false;
+    if(this.state.conflicts[path])return;
     if(!local&&!remote) {delete this.state.baselines[path];return;}
     if(!local&&remote) {
       if(base&&this.settings.syncDeletions&&mode==='both') {
@@ -107,6 +135,7 @@ export class SyncEngine {
     if(!remote) {
       if(base&&this.settings.syncDeletions&&mode==='both'&&localHash===base.hash) {
         if(await hash(await this.local.read(path))!==localHash)throw new Error('A note changed during deletion. Retrying.');
+        if(this.disposed)throw new SyncStoppedError();
         await this.local.trash(path);delete this.state.baselines[path];return;
       }
       if(canUpload&&(!base||localHash!==base.hash))await this.push(path,localHash);
@@ -144,6 +173,7 @@ export class SyncEngine {
     }
     const expected=current?await this.local.read(path):null;
     if(expected&&await hash(expected)!==expectedLocalHash){this.mark(path);return;}
+    if(this.disposed)throw new SyncStoppedError();
     await this.local.write(path,content,expected);
     const receivedHash=await hash(content);
     // A vault adapter can emit an editor change before its write promise

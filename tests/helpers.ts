@@ -36,7 +36,8 @@ export class MemoryDav {
     const b=typeof data==='string'?encode(data):data;return {status,headers,data:b.slice().buffer as ArrayBuffer};
   }
   transport=async(request:TransferRequest):Promise<TransferResponse>=>{
-    const path=decodeURIComponent(new URL(request.url).pathname.split('/Test/')[1]??'');
+    const relative=(url:string)=>decodeURIComponent(new URL(url).pathname.slice(new URL(this.root).pathname.length));
+    const path=relative(request.url);
     const method=request.method;this.calls.push({method,path,depth:request.headers.Depth});
     if(this.failPath===path)return this.response(403);
     const exists=this.files.has(path)||this.dirs.has(path);
@@ -59,7 +60,7 @@ export class MemoryDav {
     }
     if(method==='MOVE') {
       if(!exists)return this.response(404);
-      const dest=decodeURIComponent(new URL(request.headers.Destination!).pathname.split('/Test/')[1]??'');
+      const dest=relative(request.headers.Destination!);
       if(!this.ignoreMoveCondition&&request.headers.Overwrite==='F'&&(this.files.has(dest)||this.dirs.has(dest)))return this.response(412);
       const data=this.files.get(path)!;this.remove(path);this.set(dest,data);return this.response(201,'',{etag:this.tags.get(dest)!});
     }

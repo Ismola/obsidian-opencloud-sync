@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **32 tests passed, 0 failed**. The suite covers:
+`npm test`: **40 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -21,6 +21,13 @@ was copied, modified, or benchmarked.
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
   reads zero local files, and does not rewrite the persisted state.
+- A synthetic **15,000-folder Space root**: its root note downloads after one
+  folder listing, before traversing the other folders. Pause retains the queue.
+- Resumable discovery after pauses and failed later batches, deferred deletions
+  until traversal completes, small caches without remote-only images, and
+  cancellation of a hung network request.
+- One thousand unreferenced local images produce no file reads and no
+  individual remote metadata requests.
 
 The synthetic transport is used for deterministic regression checks, not as
 evidence of NAS network speed.
@@ -31,7 +38,7 @@ in development tooling.
 
 ## Live engine against OpenCloud
 
-Fixture: **1,000 Markdown notes**, one TXT file, **100 remote image fixtures**,
+Historical 0.1.0 engine benchmark. Fixture: **1,000 Markdown notes**, one TXT file, **100 remote image fixtures**,
 20 note subfolders and one media folder. Local storage in this test uses an
 in-memory adapter; network requests target the real NAS.
 
@@ -55,20 +62,32 @@ test session, not service-level guarantees.
 
 Machine-readable results: [live-engine.json](../artifacts/live-engine.json).
 
+## Live 0.1.2 discovery regression
+
+`node --import tsx scripts/live-discovery.ts` created **96 folders**, two notes,
+and 20 ignored image fixtures in a new isolated NAS folder. The first note
+downloaded in **5.528 s**, including initial connection safeguards, after just
+**one folder listing**. Pause retained all 96 pending folders. A new engine
+resumed the queue in **12.076 s** without listing the root again. No remote
+images downloaded; the next unchanged check used one request.
+
+Results: [live-discovery.json](../artifacts/live-discovery.json). This live fixture
+does not claim to benchmark 15,000 real NAS folders; that regression is synthetic.
+
 ## Automatic synchronization inside real Obsidian
 
-The published **0.1.1** bundle was loaded into a separate Obsidian profile and test vault.
+The **0.1.2** bundle was loaded into a separate Obsidian profile and test vault.
 The measurements include the edit debounce or remote polling delay and the
 observer's verification request. They are not just individual HTTP durations.
 
 | Automatic action | Observed end-to-end duration |
 | --- | ---: |
-| Create a Markdown note → NAS | 2.547 s |
-| Edit an existing Markdown note → NAS | 2.341 s |
-| Edit a Markdown note on NAS → Obsidian | 3.181 s |
-| Create a TXT file → NAS | 2.246 s |
-| Create a TXT file on NAS → Obsidian | 3.716 s |
-| Embed a local image in a note → NAS | 2.632 s |
+| Create a Markdown note → NAS | 3.170 s |
+| Edit an existing Markdown note → NAS | 3.072 s |
+| Edit a Markdown note on NAS → Obsidian | 3.415 s |
+| Create a TXT file → NAS | 2.320 s |
+| Create a TXT file on NAS → Obsidian | 4.171 s |
+| Embed a local image in a note → NAS | 2.891 s |
 
 Also verified in the running app:
 
@@ -77,6 +96,10 @@ Also verified in the running app:
 - Concurrent edits preserved both local and remote note versions.
 - Explicitly choosing the local version resolved the conflict on the NAS.
 - The dashboard rendered at desktop and narrow desktop viewport widths.
+- With `OCS_DISCOVERY_FIXTURE=1`, a note appeared before traversal finished.
+  Clicking the dashboard's Pause stopped new requests and saved 96 pending
+  folders. Pause verification took 0.411 s, including a deliberate 0.4 s wait
+  to check that request counts stayed constant. Resume completed the scan.
 
 Machine-readable results: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
 Screenshots: [desktop](images/dashboard-desktop.png),

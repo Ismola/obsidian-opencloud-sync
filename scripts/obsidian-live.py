@@ -4,6 +4,7 @@ Run from the repository root after npm run build. Uses an isolated app profile,
 vault and remote folder. Reads ignored .env; never prints or exports its secrets.
 """
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import time
 from urllib.parse import quote
 import requests
 import websocket
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV = {}
@@ -109,8 +111,16 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']}, indent=2)+'\n')
+    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']}, indent=2)+'\n')
 
+
+discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
+if discovery_fixture:
+    def create_folder(i):
+        assert remote('MKCOL', 'discovery-'+str(i)).status_code in (201,405)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(create_folder, range(96)))
+    assert remote('PUT','early.md',b'# Download before discovery completes\n').status_code in (201,204)
 
 log = (PRIVATE/'obsidian.log').open('a')
 application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen(['obsidian', '--user-data-dir='+str(PROFILE), '--remote-debugging-port=19223', '--remote-debugging-address=127.0.0.1'], stdout=log, stderr=log)
@@ -129,6 +139,24 @@ evaluate(secret_expression)
 evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,...'+json.dumps(config)+',enabled:true});await p.openStatus();return p.progress;})()')
 assert evaluate('app.plugins.plugins["opencloud-sync"].progress.phase') != 'error'
 record('startup', plugin_loaded=True)
+
+if discovery_fixture:
+    wait_for(lambda: (VAULT/'early.md').exists())
+    before=evaluate('({pending:app.plugins.plugins["opencloud-sync"].progress.foldersPending,complete:app.plugins.plugins["opencloud-sync"].progress.scanComplete})')
+    assert before['pending']>0 and not before['complete'], before
+    screenshot('dashboard-discovery.png',1200)
+    pause_start=time.monotonic()
+    evaluate('(()=>{window.__pausedEngine=app.plugins.plugins["opencloud-sync"].engine;document.querySelectorAll(".ocs-actions button")[1].click();return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="paused"'))
+    count=evaluate('window.__pausedEngine.client.requests')
+    time.sleep(.4)
+    assert evaluate('window.__pausedEngine.client.requests')==count
+    checkpoint=evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return JSON.parse(await app.vault.adapter.read(p.statePath)).discovery.pending.length;})()')
+    assert checkpoint>0
+    record('pause_during_discovery',time.monotonic()-pause_start,requests_stopped=True,pending_folders=checkpoint)
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].toggle();return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'),seconds=90)
+    record('resume_discovery_from_saved_checkpoint',passed=True)
 
 # Observe traffic without recording headers, URLs, or file contents.
 evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__ocsCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__ocsCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')

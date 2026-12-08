@@ -17,12 +17,18 @@ export class SyncStatusView extends ItemView {
     const pause=actions.createEl('button',{text:this.plugin.settings.enabled?'Pause':'Resume'});pause.onclick=()=>void this.plugin.toggle();
     actions.createEl('button',{text:'Settings'}).onclick=()=>this.plugin.openSettings();
     const state=root.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':'refresh-cw');
-    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',checking:'Checking for changes',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
+    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
     state.createEl('strong',{text:labels[p.phase]});
     if(p.current)root.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)root.createEl('p',{text:p.error,cls:'ocs-error'});
     const progress=root.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
-    root.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:'No files waiting to transfer',cls:'ocs-muted'});
+    if(!p.scanComplete) {
+      if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');
+      root.createEl('p',{text:`${p.foldersScanned} folders checked · ${p.foldersPending} waiting · ${p.discovered} matching files found`,cls:'ocs-muted'});
+      if(p.scanCurrent)root.createEl('p',{text:'Scanning: '+p.scanCurrent,cls:'ocs-current'});
+      root.createEl('p',{text:'Files transfer as folders are discovered. The initial scan can take time for a large Space; Pause saves progress for the next connection.',cls:'ocs-muted'});
+    }
+    root.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files; discovery is still in progress.',cls:'ocs-muted'});
     const metrics=root.createDiv({cls:'ocs-metrics'});
     for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
       const card=metrics.createDiv({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});

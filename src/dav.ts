@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { RemoteEntry, Settings, TransferRequest, TransferResponse, Transport } from './types';
 import { INTERNAL, safePath } from './rules';
-import { arrayBuffer, sleep } from './util';
+import { arrayBuffer, sleep, SyncStoppedError } from './util';
 
 const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
@@ -11,6 +11,7 @@ export class DavError extends Error { constructor(public status:number){super(`O
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
   private auth: string; private ensured=new Set<string>();
+  private cancellation=new AbortController();
   constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{}) {
     const origin=new URL(settings.url);
     if(origin.protocol!=='https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))throw new Error('Use HTTPS for your OpenCloud server.');
@@ -22,13 +23,28 @@ export class DavClient {
   }
   url(path:string):string {safePath(path,true);return this.root+'/'+path.split('/').map(encodeURIComponent).join('/');}
   resetMetrics():void {this.requests=0;this.bytes=0;}
+  stop():void {this.cancellation.abort();}
+  private async transfer(request:TransferRequest):Promise<TransferResponse> {
+    const signal=this.cancellation.signal;
+    if(signal.aborted)return Promise.reject(new SyncStoppedError());
+    let cancel=()=>{};let timer:ReturnType<typeof globalThis.setTimeout>|undefined;
+    try {return await new Promise<TransferResponse>((resolve,reject)=>{
+      cancel=()=>reject(new SyncStoppedError());
+      timer=globalThis.setTimeout(()=>reject(new Error('OpenCloud did not respond within 30 seconds. Pause and retry when the connection is available.')),30000);
+      signal.addEventListener('abort',cancel,{once:true});
+      // Obsidian requestUrl has no abort API. Ignore an in-flight response after
+      // cancellation, release the engine immediately, and start no more work.
+      void this.transport(request).then(resolve,reject);
+    });} finally {if(timer!==undefined)globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);}
+  }
   async request(method:string,path:string,headers:Record<string,string>={},body?:string|ArrayBuffer):Promise<TransferResponse> {
     return this.send({url:this.url(path),method,headers:{Authorization:this.auth,...headers},body});
   }
   private async send(request:TransferRequest):Promise<TransferResponse> {
     for(let attempt=0;;attempt++) {
+      if(this.cancellation.signal.aborted)throw new SyncStoppedError();
       this.requests++;this.tick();
-      const response=await this.transport(request);
+      const response=await this.transfer(request);
       response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
       this.bytes+=response.data.byteLength;this.tick();
       if((response.status===429||response.status>=500)&&attempt<2) {await sleep(Math.min(5000,Number(response.headers['retry-after']||0)*1000||250*3**attempt));continue;}
