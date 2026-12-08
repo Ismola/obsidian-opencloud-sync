@@ -28,15 +28,17 @@ export interface State {
   directories: Record<string, DirectoryCache>; conflicts: Record<string, Conflict>;
   capabilities: boolean; lastSuccess: number;
   discovery?: Discovery;
+  conflictCleanupVersion?:1; resolvedCopies?:string[];
 }
 export function emptyState(target: string): State {
-  return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0};
+  return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0,conflictCleanupVersion:1,resolvedCopies:[]};
 }
 export interface LocalVault {
   readonly excludedPrefixes?: string[];
   list(): LocalEntry[]; stat(path: string): Promise<LocalEntry | null>;
   read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null): Promise<void>;
   trash(path: string): Promise<void>; embedded(path: string): boolean;
+  cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
 }
 export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }

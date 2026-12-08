@@ -1,0 +1,16 @@
+{
+  "$kind": "http-request",
+  "order": 9000,
+  "method": "PROPFIND",
+  "url": "{{test_url}}/remote.txt",
+  "headers": {
+    "Depth": "0"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Deleted note is absent from its original NAS location',()=>pm.response.to.have.status(404));"
+    }
+  ]
+}

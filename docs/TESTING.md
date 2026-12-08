@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **40 tests passed, 0 failed**. The suite covers:
+`npm test`: **52 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -16,7 +16,12 @@ was copied, modified, or benchmarked.
 - Simultaneous edits, preserved conflict copies, explicit conflict resolution,
   and edits occurring during downloads or before a vault write promise resolves.
 - Atomic creation and conditional-update safeguards.
-- Opt-in deletions, archival, and images absent from the local vault.
+- Opt-in normal WebDAV DELETE, a fresh ETag check before deletion, refusing
+  directory/root deletion and avoiding blind retries after a failed DELETE.
+- Resolved conflict copy cleanup, retaining pending copies during failed or
+  interrupted resolutions, legacy cleanup and preserving unknown/manual files.
+- Remote deletions immediately after upload, including incomplete discovery
+  followed by a restart, and images absent from the local vault.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -74,7 +79,7 @@ images downloaded; the next unchanged check used one request.
 Results: [live-discovery.json](../artifacts/live-discovery.json). This live fixture
 does not claim to benchmark 15,000 real NAS folders; that regression is synthetic.
 
-## Automatic synchronization inside real Obsidian
+## Historical 0.1.2 synchronization inside real Obsidian
 
 The **0.1.2** bundle was loaded into a separate Obsidian profile and test vault.
 The measurements include the edit debounce or remote polling delay and the
@@ -101,16 +106,39 @@ Also verified in the running app:
   folders. Pause verification took 0.411 s, including a deliberate 0.4 s wait
   to check that request counts stayed constant. Resume completed the scan.
 
-Machine-readable results: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
-Screenshots: [desktop](images/dashboard-desktop.png),
+Machine-readable results: [obsidian-desktop-0.1.2.json](../artifacts/obsidian-desktop-0.1.2.json).
+
+## Live 0.1.3 conflict cleanup and deletion regression
+
+The release bundle was tested in a fresh Obsidian desktop profile against a new
+isolated folder on the real NAS. MD/TXT creation and edits synchronized both
+ways, embedded images uploaded and NAS-only PNG/PDF files were not downloaded.
+Concurrent edits preserved both versions. Choosing a conflict resolution
+removed the auxiliary copy, its generated subfolder and the empty
+`OpenCloud sync conflicts` root from the vault.
+
+Deleting a note through Obsidian's file manager issued a normal WebDAV DELETE,
+with no MOVE and no `.opencloud-sync/trash` copy. A subsequent deletion on the
+NAS propagated to Obsidian's configured trash, including for a newly uploaded
+TXT. The dashboard was captured at desktop and narrow desktop widths.
+
+Results and end-to-end timings: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+The report records the tested bundle's SHA-256 for comparison with the release.
+Current screenshots: [desktop](images/dashboard-desktop.png),
 [narrow desktop](images/dashboard-narrow-desktop.png).
+
+The tested OpenCloud server ignores `If-Match` on DELETE. The client checks the
+latest ETag immediately before deleting and does not blindly retry DELETE after
+an error, but cannot make deletion atomic against every concurrent server edit.
+OpenCloud controls native trash and retention; the plugin does not purge it.
 
 ## Saved WebDAV contract checks
 
 `node scripts/api-checks.mjs` runs the committed Postman collection against a new
-isolated folder. **7 requests, 11 assertions passed, 0 failed; exit code 0.**
+isolated folder. **9 requests, 13 assertions passed, 0 failed; exit code 0.**
 The checks cover nested ETag propagation, TXT reads, stale-write rejection and
-non-overwriting moves. No account binding or cloud event reporting is used.
+non-overwriting moves, normal DELETE and subsequent absence. No account binding
+or cloud event reporting is used.
 Credentials are injected from ignored `.env` through a private temporary file,
 which is removed afterward.
 

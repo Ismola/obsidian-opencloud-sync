@@ -22,6 +22,9 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   applying downloads. Do not advance the synchronization baseline after errors.
 - An incomplete listing, network error or invalid response must never imply
   deletion. Deletion propagation is opt-in and guarded.
+- Remote note deletion uses normal WebDAV DELETE; OpenCloud manages retention.
+  Clean resolved conflict copies and empty generated folders, preserving pending
+  conflicts, manual files and binary backups. Persist resolution before cleanup.
 - Test new files, offline edits, restarts, conflicts, ignored images, TXT,
   malformed listings, cache recovery and large unchanged trees.
 - Credentials belong only in the ignored local `.env` and the Obsidian keychain.

@@ -94,12 +94,18 @@ are never treated as missing synchronized files.
 Conflicting local notes stay in place. A remote note copy is saved under
 `OpenCloud sync conflicts/`, and the dashboard provides **Use local**, **Use remote**
 and **Refresh** actions. Upload-only collisions never trigger a remote download;
-they require explicit resolution. Conflict copies remain available afterward.
+they require explicit resolution. After a successful resolution, its auxiliary
+copy is removed and empty generated folders are sent to Obsidian's configured
+trash. The root conflict folder disappears when empty. Pending conflicts,
+manual files and binary backups are preserved. Existing resolved copies from
+older versions are cleaned on reconnect when their saved state is available.
 
 Deletion propagation is **off by default**. When enabled, it applies only to
-two-way rules. Local note deletions move the NAS version into
-`.opencloud-sync/trash/<timestamp-and-id>/<original-path>`; remote note deletions
-use Obsidian's configured trash. Large remote deletion batches are paused for
+two-way rules. Local note deletions send a normal WebDAV `DELETE`; OpenCloud
+manages its own trash and retention. The plugin creates no new custom remote
+trash copies and does not purge OpenCloud's trash. Archives made by earlier
+versions are left intact. Remote note deletions use Obsidian's configured trash.
+Large remote deletion batches are paused for
 review. Renames are reconciled as a new path plus an old-path deletion when
 deletions are enabled, so a rename can temporarily leave both names present.
 

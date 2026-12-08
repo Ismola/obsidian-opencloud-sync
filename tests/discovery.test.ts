@@ -111,3 +111,15 @@ test('unreferenced local images cause no reads or individual remote probes',asyn
   await engine.sync();assert.equal(engine.progress.phase,'idle',engine.progress.error);
   assert.equal(local.reads,0);assert.equal(remote.calls.some(c=>c.path.endsWith('.png')),false);
 });
+
+test('an uploaded note absent from an older discovery snapshot survives a paused restart',async()=>{
+  const config=settings();config.syncDeletions=true;const remote=new MemoryDav();const local=new MemoryVault();
+  remote.mkdir('old-folder');local.set('new-folder/note.md','new local note');
+  let saved:State|undefined;let stopped=false;
+  const first=new SyncEngine(config,'fake',local,remote.transport,undefined,async s=>{saved=structuredClone(s);},p=>{
+    if(p.uploads&&!stopped){stopped=true;first.stop();}
+  });
+  await first.sync();assert.ok(saved?.discovery);
+  const second=new SyncEngine(config,'fake',local,remote.transport,saved,async()=>{});await second.sync();
+  assert.equal(second.progress.phase,'idle',second.progress.error);assert.equal(local.text('new-folder/note.md'),'new local note');
+});

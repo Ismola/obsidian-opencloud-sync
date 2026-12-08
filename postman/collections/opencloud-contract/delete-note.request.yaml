@@ -1,0 +1,14 @@
+{
+  "$kind": "http-request",
+  "order": 8000,
+  "method": "DELETE",
+  "url": "{{test_url}}/remote.txt",
+  "headers": {},
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Normal WebDAV deletion returns 204',()=>pm.response.to.have.status(204));"
+    }
+  ]
+}

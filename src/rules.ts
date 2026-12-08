@@ -2,6 +2,9 @@ import type { Mode, Rule } from './types';
 
 export const INTERNAL = '.opencloud-sync';
 export const CONFLICT_DIR = 'OpenCloud sync conflicts';
+export function generatedConflictFolder(path:string):boolean {
+  return path.startsWith(CONFLICT_DIR+'/')&&/^\d{13}-[a-f0-9]{8}$/i.test(path.slice(CONFLICT_DIR.length+1));
+}
 export function safePath(path: string, allowEmpty = false): string {
   if ((!path && !allowEmpty) || path.length > 4096 || path.startsWith('/') || /[\\\x00-\x1f\x7f]/.test(path)) throw new Error('Invalid file path.');
   if (path && path.split('/').some(p => !p || p === '.' || p === '..')) throw new Error('Invalid file path.');

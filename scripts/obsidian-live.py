@@ -211,6 +211,30 @@ wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("local-note.md","local");return true;})()')
 wait_for(lambda: remote('GET','local-note.md').content==b'LOCAL CONFLICT\n')
 record('visual_conflict_resolution_engine',passed=True)
+assert not (VAULT/conflict['copyPath']).exists()
+assert not (VAULT/'OpenCloud sync conflicts').exists()
+record('resolved_conflict_copy_and_empty_root_removed',passed=True)
+
+if os.environ.get('OCS_DELETE_FIXTURE'):
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__deleteCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__deleteCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
+    evaluate('(async()=>{await app.vault.create("delete-test.md","DELETE fixture\\n");return true;})()')
+    wait_for(lambda: remote('GET','delete-test.md').content==b'DELETE fixture\n')
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    deletion_start=time.monotonic()
+    evaluate('(async()=>{await app.fileManager.trashFile(app.vault.getAbstractFileByPath("delete-test.md"));return true;})()')
+    wait_for(lambda: remote('GET','delete-test.md').status_code==404)
+    assert evaluate('window.__deleteCalls.some(c=>c.method==="DELETE"&&c.path==="delete-test.md")')
+    assert not evaluate('window.__deleteCalls.some(c=>c.method==="MOVE"&&c.path==="delete-test.md")')
+    assert remote('PROPFIND','.opencloud-sync/trash').status_code==404
+    record('obsidian_deletion_sends_normal_webdav_delete',time.monotonic()-deletion_start,plugin_trash_copy=False,opencloud_manages_retention=True)
+    evaluate('(async()=>{await app.vault.create("remote-delete-test.txt","Remote DELETE fixture\\n");return true;})()')
+    wait_for(lambda: remote('GET','remote-delete-test.txt').content==b'Remote DELETE fixture\n')
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    assert remote('DELETE','remote-delete-test.txt').status_code==204
+    wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
+    record('nas_deletion_propagates_to_obsidian_trash',passed=True)
 
 wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')

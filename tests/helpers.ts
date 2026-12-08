@@ -1,6 +1,7 @@
 import type { LocalEntry, LocalVault, Settings, TransferRequest, TransferResponse } from '../src/types';
 import { DEFAULTS } from '../src/types';
 import { bytesEqual } from '../src/util';
+import { generatedConflictFolder } from '../src/rules';
 export const encode=(s:string):Uint8Array=>new TextEncoder().encode(s);
 export const decode=(s:Uint8Array):string=>new TextDecoder().decode(s);
 export const settings=():Settings=>({...structuredClone(DEFAULTS),enabled:true,url:'https://test.example.com',spaceId:'storage$space',username:'test-user',remotePath:'/Test',secretName:'fake-test-secret'});
@@ -17,6 +18,12 @@ export class MemoryVault implements LocalVault {
     this.writes++;this.set(path,data);
   }
   async trash(path:string):Promise<void>{this.files.delete(path);}
+  async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void>{
+    for(const path of [...this.files.keys()]) {
+      const folder=path.slice(0,path.lastIndexOf('/'));
+      if((!resolvedCopies||resolvedCopies.includes(path))&&generatedConflictFolder(folder)&&!activeCopies.some(p=>p.startsWith(folder+'/'))&&[...this.files.keys()].filter(p=>p.startsWith(folder+'/')).length===1)this.files.delete(path);
+    }
+  }
   embedded(path:string):boolean{return this.files.get(path)?.embedded??false;}
   text(path:string):string{return decode(this.files.get(path)!.data);}
 }

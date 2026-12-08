@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SyncEngine } from '../src/engine';
+import { SyncEngine, targetKey } from '../src/engine';
 import { DavClient, DavError } from '../src/dav';
 import { Rules, safePath, CONFLICT_DIR } from '../src/rules';
 import { MemoryDav, MemoryVault, settings, encode } from './helpers';
 import type { Settings, State } from '../src/types';
+import { emptyState } from '../src/types';
 
 function fixture(saved?:State,config:Settings=settings(),remote=new MemoryDav(),local=new MemoryVault()) {
   const writes:State[]=[];
@@ -84,6 +85,15 @@ test('conflict resolver refuses to overwrite a newer local edit',async()=>{
 test('conflict resolver supports keeping the remote version',async()=>{
   const {engine,local,remote}=fixture();local.set('a.txt','local');remote.set('a.txt','remote');await success(engine);await engine.resolve('a.txt','remote');assert.equal(local.text('a.txt'),'remote');
 });
+test('an edit during conflict resolution retains the conflict and its auxiliary copies',async()=>{
+  const {engine,local,remote}=fixture();local.set('a.md','local');remote.set('a.md','remote');await success(engine);
+  const previous=engine.state.conflicts['a.md']!;
+  remote.afterGet=path=>{if(path==='a.md')local.set(path,'typing during resolution');};
+  await assert.rejects(engine.resolve('a.md','remote'),/changed during resolution/);
+  assert.equal(local.text('a.md'),'typing during resolution');
+  const pending=engine.state.conflicts['a.md']!;assert.ok(pending);
+  assert.equal(local.text(previous.copyPath),'remote');assert.equal(local.text(pending.copyPath),'remote');
+});
 test('upload-only image collision never downloads bytes',async()=>{
   const {engine,local,remote}=fixture();local.set('same.png','local',true);remote.set('same.png','remote');await success(engine);
   assert.ok(engine.state.conflicts['same.png']);assert.equal(remote.calls.some(c=>c.method==='GET'&&c.path==='same.png'),false);assert.equal(local.text('same.png'),'local');
@@ -102,10 +112,13 @@ test('deletions are not propagated by default',async()=>{
   local.files.delete('a.md');engine.mark('a.md');remote.remove('b.md');await success(engine);
   assert.equal(remote.files.has('a.md'),true);assert.equal(local.files.has('b.md'),true);
 });
-test('opt-in local deletion archives remote note, remote deletion uses local trash',async()=>{
+test('opt-in local deletion sends normal DELETE, remote deletion uses local trash',async()=>{
   const config=settings();config.syncDeletions=true;const {engine,local,remote}=fixture(undefined,config);remote.set('a.md','a');remote.set('b.txt','b');await success(engine);
   local.files.delete('a.md');engine.mark('a.md');remote.remove('b.txt');await success(engine);
-  assert.equal(remote.files.has('a.md'),false);assert.equal(local.files.has('b.txt'),false);assert.ok([...remote.files.keys()].some(k=>k.startsWith('.opencloud-sync/trash/')));
+  assert.equal(remote.files.has('a.md'),false);assert.equal(local.files.has('b.txt'),false);
+  assert.ok(remote.calls.some(c=>c.method==='DELETE'&&c.path==='a.md'));
+  assert.equal(remote.calls.some(c=>c.method==='MOVE'&&c.path==='a.md'),false);
+  assert.equal([...remote.files.keys()].some(k=>k.startsWith('.opencloud-sync/trash/')),false);
 });
 test('permission errors leave local notes and the previous tree intact',async()=>{
   const {engine,local,remote}=fixture();remote.set('a/note.md','a');await success(engine);const cache=JSON.stringify(engine.state.directories);
@@ -161,4 +174,79 @@ test('an edit emitted before the local write promise resolves stays queued',asyn
   remote.set('note.md','remote update');await success(engine);
   assert.equal(local.text('note.md'),'typed just after download');assert.ok(engine.pending>0);
   await success(engine);assert.equal(new TextDecoder().decode(remote.files.get('note.md')),'typed just after download');
+});
+
+test('DELETE verifies the current remote ETag before deleting a note',async()=>{
+  const remote=new MemoryDav();const client=new DavClient(settings(),'fake',remote.transport);
+  remote.set('a.md','previous');const old=remote.tags.get('a.md')!;remote.set('a.md','new remote edit');remote.reset();
+  await assert.rejects(client.remove('a.md',old),error=>error instanceof DavError&&error.status===412);
+  assert.equal(remote.calls.some(c=>c.method==='DELETE'),false);
+  assert.equal(new TextDecoder().decode(remote.files.get('a.md')),'new remote edit');
+});
+test('DELETE refuses folders and the configured root',async()=>{
+  const remote=new MemoryDav();const client=new DavClient(settings(),'fake',remote.transport);remote.mkdir('folder.md');remote.reset();
+  await assert.rejects(client.remove('folder.md',remote.tags.get('folder.md')!),/folder/);
+  await assert.rejects(client.remove('','"root"'),/Invalid/);
+  assert.equal(remote.calls.some(c=>c.method==='DELETE'),false);
+});
+test('a failed DELETE is not blindly retried against a path another device recreated',async()=>{
+  const config=settings();config.syncDeletions=true;const remote=new MemoryDav();const local=new MemoryVault();remote.set('a.md','previous');
+  const initial=fixture(undefined,config,remote,local);await success(initial.engine);local.files.delete('a.md');
+  let snapshot:State|undefined;let deleted=0;
+  const first=new SyncEngine(config,'fake',local,async request=>{
+    if(request.method==='DELETE'&&request.url.endsWith('/a.md')) {
+      deleted++;await remote.transport(request);remote.set('a.md','new note from another device');
+      return {status:500,headers:{},data:new ArrayBuffer(0)};
+    }
+    return remote.transport(request);
+  },structuredClone(initial.engine.state),async state=>{snapshot=structuredClone(state);});
+  await first.sync();assert.equal(first.progress.phase,'error');assert.equal(deleted,1);assert.ok(snapshot?.baselines['a.md']);
+  const second=fixture(snapshot,config,remote,local);await success(second.engine);
+  assert.equal(new TextDecoder().decode(remote.files.get('a.md')),'new note from another device');
+  assert.ok(second.engine.state.conflicts['a.md']);
+});
+
+test('a note deleted remotely immediately after its first upload is detected',async()=>{
+  const config=settings();config.syncDeletions=true;const {engine,remote,local}=fixture(undefined,config);
+  local.set('new.md','uploaded');await success(engine);remote.remove('new.md');await success(engine);
+  assert.equal(local.files.has('new.md'),false);
+});
+test('resolving one conflict cleans its copy and retains other unresolved copies',async()=>{
+  const {engine,remote,local}=fixture();
+  for(const path of ['a.md','b.md']){remote.set(path,'remote');local.set(path,'local');}
+  await success(engine);const a=engine.state.conflicts['a.md']!.copyPath;const b=engine.state.conflicts['b.md']!.copyPath;
+  await engine.resolve('a.md','local');assert.equal(local.files.has(a),false);assert.equal(local.text(b),'remote');assert.ok(engine.state.conflicts['b.md']);
+  await engine.resolve('b.md','remote');assert.equal(local.files.has(b),false);assert.deepEqual(engine.state.conflicts,{});
+});
+test('a refused resolution retains its auxiliary copy',async()=>{
+  const {engine,remote,local}=fixture();remote.set('a.md','remote');local.set('a.md','local');await success(engine);
+  const copy=engine.state.conflicts['a.md']!.copyPath;local.set('a.md','new local edit');
+  await assert.rejects(engine.resolve('a.md','local'),/changed again/);assert.equal(local.text(copy),'remote');
+});
+test('startup cleans old resolved copies while preserving manual files and binary backups',async()=>{
+  const legacy=emptyState(targetKey(settings()));delete legacy.conflictCleanupVersion;
+  const {engine,local}=fixture(legacy);
+  const stale=CONFLICT_DIR+'/1796754852220-0123abcd/old.md';local.set(stale,'old resolved copy');
+  const manual=CONFLICT_DIR+'/manual.md';local.set(manual,'user file');
+  const backup=CONFLICT_DIR+'/binary-backups/backup.bin';local.set(backup,'backup');
+  const extra=CONFLICT_DIR+'/1796754852221-0123abcd/';local.set(extra+'copy.md','copy');local.set(extra+'user.md','user file');
+  await success(engine);assert.equal(local.files.has(stale),false);assert.equal(local.text(manual),'user file');assert.equal(local.text(backup),'backup');assert.equal(local.text(extra+'copy.md'),'copy');assert.equal(local.text(extra+'user.md'),'user file');
+});
+test('a failed conflict refresh retains the previous conflict and copy',async()=>{
+  const {engine,remote,local}=fixture();remote.set('a.md','remote');local.set('a.md','local');await success(engine);
+  const previous=structuredClone(engine.state.conflicts['a.md']!);remote.failPath='';await engine.refreshConflict('a.md');
+  assert.equal(engine.progress.phase,'error');assert.deepEqual(engine.state.conflicts['a.md'],previous);assert.equal(local.text(previous.copyPath),'remote');
+});
+
+test('a fresh cache preserves old conflict copies whose resolution is unknown',async()=>{
+  const {engine,local}=fixture();const copy=CONFLICT_DIR+'/1796754852220-0123abcd/old.md';local.set(copy,'unknown previous conflict');
+  await success(engine);assert.equal(local.text(copy),'unknown previous conflict');
+});
+test('a failed cleanup resumes after restart without reopening a resolved conflict',async()=>{
+  const {engine,remote,local}=fixture();remote.set('a.md','remote');local.set('a.md','local');await success(engine);
+  const copy=engine.state.conflicts['a.md']!.copyPath;const original=local.cleanupConflicts.bind(local);
+  local.cleanupConflicts=async()=>{throw new Error('Copy cleanup unavailable');};
+  await assert.rejects(engine.resolve('a.md','local'),/cleanup/);assert.equal(local.text(copy),'remote');assert.equal(engine.state.conflicts['a.md'],undefined);
+  local.cleanupConflicts=original;const next=fixture(structuredClone(engine.state),settings(),remote,local);await success(next.engine);
+  assert.equal(local.files.has(copy),false);assert.equal(next.engine.state.conflicts['a.md'],undefined);
 });

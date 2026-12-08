@@ -1,6 +1,6 @@
-import { App, TFile, normalizePath } from 'obsidian';
+import { App, TFile, TFolder, normalizePath } from 'obsidian';
 import type { LocalEntry, LocalVault } from './types';
-import { CONFLICT_DIR, reserved, safePath } from './rules';
+import { CONFLICT_DIR, generatedConflictFolder, reserved, safePath } from './rules';
 import { arrayBuffer, bytesEqual } from './util';
 
 export class ObsidianVault implements LocalVault {
@@ -62,5 +62,24 @@ export class ObsidianVault implements LocalVault {
   async trash(path:string):Promise<void> {
     const file=this.app.vault.getAbstractFileByPath(path);
     if(file instanceof TFile) {this.applying.add(path);try{await this.app.fileManager.trashFile(file);}finally{this.applying.delete(path);}}
+  }
+  async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void> {
+    const root=this.app.vault.getAbstractFileByPath(CONFLICT_DIR);
+    if(!(root instanceof TFolder))return;
+    const activeFolders=new Set(activeCopies.map(path=>path.split('/').slice(0,2).join('/')));
+    const resolved=resolvedCopies?new Set(resolvedCopies):undefined;
+    for(const folder of [...root.children]) {
+      if(!(folder instanceof TFolder)||!generatedConflictFolder(folder.path)||activeFolders.has(folder.path))continue;
+      // A generated conflict folder contains exactly its one auxiliary file.
+      // Extra files, manual folders and binary backups are kept intact.
+      if(folder.children.length===1&&folder.children[0] instanceof TFile) {
+        const file=folder.children[0];this.applying.add(file.path);
+        try{if(!resolved||resolved.has(file.path))await this.app.vault.delete(file);}finally{this.applying.delete(file.path);}
+      }
+      if(folder.children.length===0)await this.app.fileManager.trashFile(folder);
+    }
+    // Obsidian's configured trash handles empty folders on desktop and mobile.
+    // Never force recursive deletion: unexpected hidden files remain recoverable.
+    if(root.children.length===0)await this.app.fileManager.trashFile(root);
   }
 }

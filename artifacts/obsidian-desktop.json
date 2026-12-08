@@ -1,45 +1,35 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.2",
-  "bundleSha256": "569a11b01b7310bfe4a6be845f9bf1bcc630de4afecf7982aeb7afa5adc02c95",
+  "pluginVersion": "0.1.3",
+  "bundleSha256": "62cea156caab3b99d2487099545f675ef7879908725e1a31067e17fbc1a12a39",
   "results": [
     {
       "name": "startup",
       "plugin_loaded": true
     },
     {
-      "name": "pause_during_discovery",
-      "requests_stopped": true,
-      "pending_folders": 96,
-      "elapsedMs": 411
-    },
-    {
-      "name": "resume_discovery_from_saved_checkpoint",
-      "passed": true
-    },
-    {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 3170
+      "elapsedMs": 6369
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 3072
+      "elapsedMs": 2156
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 3415
+      "elapsedMs": 861
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2320
+      "elapsedMs": 2107
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 4171
+      "elapsedMs": 862
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2891
+      "elapsedMs": 2518
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -51,6 +41,20 @@
     },
     {
       "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "obsidian_deletion_sends_normal_webdav_delete",
+      "plugin_trash_copy": false,
+      "opencloud_manages_retention": true,
+      "elapsedMs": 2364
+    },
+    {
+      "name": "nas_deletion_propagates_to_obsidian_trash",
       "passed": true
     },
     {

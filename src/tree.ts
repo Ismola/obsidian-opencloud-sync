@@ -8,6 +8,7 @@ export interface ScanResult { changed:Set<string>; complete:boolean; checkpoint:
 /** Bounded, resumable discovery. Partial listings never authorize deletions. */
 export class RemoteTree {
   readonly files=new Map<string,RemoteEntry>();
+  private observed=new Set<string>();
   static readonly batchSize=32;
   constructor(private client:DavClient,private state:State,private rules:Rules) {
     for(const cache of Object.values(state.directories))this.load(cache);
@@ -21,13 +22,15 @@ export class RemoteTree {
     cache.children=cache.children.filter(entry=>this.keep(entry));
     for(const entry of cache.children)if(!entry.directory&&!this.rules.skipDirectory(entry.path.includes('/')?entry.path.slice(0,entry.path.lastIndexOf('/')):''))this.files.set(entry.path,entry);
   }
-  invalidate():void {this.state.directories={};delete this.state.discovery;this.files.clear();}
+  record(entry:RemoteEntry):void {this.files.set(entry.path,entry);if(this.incomplete)this.observed.add(entry.path);}
+  invalidate():void {this.state.directories={};delete this.state.discovery;this.files.clear();this.observed.clear();}
   get incomplete():boolean {return !!this.state.discovery;}
   async scan(notify:(progress:ScanProgress)=>void=()=>{}):Promise<ScanResult> {
     if(!this.state.discovery) {
       const root=await this.client.stat('');if(!root?.directory)throw new Error('The selected remote folder is unavailable.');
       if(this.state.directories['']?.etag===root.etag)return {changed:new Set(),complete:true,checkpoint:false};
       this.state.discovery={pending:[{path:'',expected:root.etag}],directories:{},scanned:0};
+      this.observed.clear();
     }
     const discovery=this.state.discovery;
     // A failed batch leaves its previous checkpoint and complete tree intact.
@@ -89,14 +92,14 @@ export class RemoteTree {
     for(const [path,entry]of found)this.files.set(path,entry);
     if(discovery.pending.length)return {changed,complete:false,checkpoint:true};
     // Only a complete traversal makes absence authoritative.
-    const oldFiles=new Set<string>();
-    for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory)oldFiles.add(entry.path);
+    const oldFiles=new Set(this.files.keys());
     for(const [path,directory]of Object.entries(discovery.directories))if(directory)this.state.directories[path]=directory;else delete this.state.directories[path];
     const present=new Set<string>();
-    for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory){present.add(entry.path);this.files.set(entry.path,entry);}
-    for(const path of oldFiles)if(!present.has(path)){this.files.delete(path);changed.add(path);}
+    for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory){present.add(entry.path);if(!this.observed.has(entry.path))this.files.set(entry.path,entry);}
+    for(const path of oldFiles)if(!present.has(path)&&!this.observed.has(path)){this.files.delete(path);changed.add(path);}
     for(const path of Object.keys(this.state.baselines))if(!this.files.has(path))changed.add(path);
     delete this.state.discovery;
+    this.observed.clear();
     return {changed,complete:true,checkpoint:true};
   }
 }

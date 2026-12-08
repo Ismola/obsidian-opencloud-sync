@@ -47,7 +47,10 @@ export class DavClient {
       const response=await this.transfer(request);
       response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
       this.bytes+=response.data.byteLength;this.tick();
-      if((response.status===429||response.status>=500)&&attempt<2) {await sleep(Math.min(5000,Number(response.headers['retry-after']||0)*1000||250*3**attempt));continue;}
+      // A DELETE response can fail after the server already removed the file.
+      // Retry through reconciliation and a fresh stat, never blindly at a path
+      // another device may have recreated. OpenCloud can ignore DELETE If-Match.
+      if(request.method!=='DELETE'&&(response.status===429||response.status>=500)&&attempt<2) {await sleep(Math.min(5000,Number(response.headers['retry-after']||0)*1000||250*3**attempt));continue;}
       return response;
     }
   }
@@ -135,12 +138,13 @@ export class DavClient {
     const metadata=await this.stat(path);if(!metadata||metadata.directory)throw new Error('Uploaded file metadata is unavailable.');
     return metadata;
   }
-  async archive(path:string,etag:string):Promise<void> {
-    const current=await this.stat(path);if(!current)return;if(current.etag!==etag)throw new DavError(412);
-    const destination=INTERNAL+'/trash/'+Date.now()+'-'+crypto.randomUUID()+'/'+path;
-    await this.ensureDirectory(destination.slice(0,destination.lastIndexOf('/')));
-    const response=await this.request('MOVE',path,{Destination:this.url(destination),'If-Match':etag,Overwrite:'F'});
-    if(![201,204].includes(response.status))throw new DavError(response.status);
+  async remove(path:string,etag:string):Promise<void> {
+    safePath(path);
+    const current=await this.stat(path);if(!current)return;
+    if(current.directory)throw new Error('A remote folder occupies the path of the deleted note.');
+    if(current.etag!==etag)throw new DavError(412);
+    const response=await this.request('DELETE',path,{'If-Match':etag});
+    if(![204,404].includes(response.status))throw new DavError(response.status);
   }
   async verifyCapabilities():Promise<void> {
     await this.ensureDirectory(INTERNAL+'/probes');
