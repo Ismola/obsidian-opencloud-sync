@@ -23,11 +23,12 @@ This is an independent plugin, not an official OpenCloud or Obsidian product.
 
 ## Install
 
-The [official community listing](https://community.obsidian.md/plugins/opencloud-sync)
-is public. Installation through the directory becomes available after its
-automated review completes successfully. If **Add to Obsidian** is unavailable,
-install with [BRAT](https://github.com/TfTHacker/obsidian42-brat), using
-`ismola/obsidian-opencloud-sync`, or manually:
+Open the [official community listing](https://community.obsidian.md/plugins/opencloud-sync),
+select **Add to Obsidian**, then install and enable **OpenCloud Sync**.
+You can also find it under **Settings → Community plugins → Browse**.
+
+Alternatively, install with [BRAT](https://github.com/TfTHacker/obsidian42-brat),
+using `ismola/obsidian-opencloud-sync`, or manually:
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from the
    [latest release](https://github.com/ismola/obsidian-opencloud-sync/releases/latest).
