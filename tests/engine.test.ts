@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SyncEngine } from '../src/engine';
+import { DavClient, DavError } from '../src/dav';
+import { Rules, safePath, CONFLICT_DIR } from '../src/rules';
+import { MemoryDav, MemoryVault, settings, encode } from './helpers';
+import type { Settings, State } from '../src/types';
+
+function fixture(saved?:State,config:Settings=settings(),remote=new MemoryDav(),local=new MemoryVault()) {
+  const writes:State[]=[];
+  const engine=new SyncEngine(config,'fake-password',local,remote.transport,saved,async state=>{writes.push(structuredClone(state));});
+  return {engine,remote,local,writes};
+}
+async function success(engine:SyncEngine):Promise<void>{await engine.sync();assert.notEqual(engine.progress.phase,'error',engine.progress.error);}
+
+test('default rules are MD/TXT both ways and embedded images upload only',()=>{
+  const rules=new Rules(settings().rules);
+  assert.equal(rules.mode('Notes/note.MD'),'both');assert.equal(rules.mode('plain.txt'),'both');
+  assert.equal(rules.download('photo.png'),false);assert.equal(rules.upload('photo.png',true),true);assert.equal(rules.upload('photo.png',false),false);
+  assert.equal(rules.mode('budget.pdf'),'ignore');assert.equal(rules.mode('.obsidian/config.md'),'ignore');assert.equal(rules.mode(CONFLICT_DIR+'/copy.md'),'ignore');
+});
+test('regex priority and explicit directory exclusion',()=>{
+  const rules=new Rules([{name:'Private',kind:'regex',pattern:'^Private/',mode:'ignore'},...settings().rules]);
+  assert.equal(rules.mode('Private/x.md'),'ignore');assert.equal(rules.skipDirectory('Private'),true);assert.equal(rules.mode('Notes/x.txt'),'both');
+});
+test('invalid and common catastrophic regexes fail before syncing',()=>{
+  for(const pattern of ['[','(a+)+$','(a|aa)+$','(?<=a)b','(a)\\1'])assert.throws(()=>new Rules([{name:'bad',kind:'regex',pattern,mode:'both'}]));
+});
+test('unsafe paths are rejected',()=>{for(const path of ['../x.md','a/../b','/absolute','a\\b','a//b','a\0b'])assert.throws(()=>safePath(path));});
+test('new local MD and TXT are uploaded with safe atomic creation',async()=>{
+  const {engine,local,remote}=fixture();local.set('hello.md','md');local.set('plain.txt','txt');await success(engine);
+  assert.equal(new TextDecoder().decode(remote.files.get('hello.md')),'md');assert.equal(new TextDecoder().decode(remote.files.get('plain.txt')),'txt');
+  assert.ok(remote.calls.some(c=>c.method==='MOVE'&&c.path.startsWith('.opencloud-sync/staging/')));
+});
+test('new remote MD and TXT download; remote image and PDF do not',async()=>{
+  const {engine,local,remote}=fixture();remote.set('note.md','md');remote.set('plain.txt','txt');remote.set('photo.png',encode('image'));remote.set('document.pdf','pdf');await success(engine);
+  assert.equal(local.text('note.md'),'md');assert.equal(local.text('plain.txt'),'txt');assert.equal(local.files.has('photo.png'),false);assert.equal(local.files.has('document.pdf'),false);
+  assert.equal(remote.calls.some(c=>c.method==='GET'&&/\.(png|pdf)$/.test(c.path)),false);
+});
+test('embedded local images upload, unreferenced images do not',async()=>{
+  const {engine,local,remote}=fixture();local.set('embedded.png','image',true);local.set('unreferenced.png','image',false);await success(engine);
+  assert.equal(remote.files.has('embedded.png'),true);assert.equal(remote.files.has('unreferenced.png'),false);
+});
+test('local edits and remote edits propagate independently',async()=>{
+  const {engine,local,remote}=fixture();local.set('local.md','a');remote.set('remote.txt','b');await success(engine);
+  local.set('local.md','local edit');engine.mark('local.md');remote.set('remote.txt','remote edit');await success(engine);
+  assert.equal(local.text('remote.txt'),'remote edit');assert.equal(new TextDecoder().decode(remote.files.get('local.md')),'local edit');
+});
+test('unchanged tree with ten thousand notes uses one request, no reads and no state write',async()=>{
+  const {engine,local,remote,writes}=fixture();
+  for(let i=0;i<10000;i++)remote.set(`folder-${i%100}/note-${i}.md`,'content');
+  await success(engine);remote.reset();local.reads=0;const before=writes.length;
+  await success(engine);assert.equal(remote.calls.length,1);assert.equal(remote.calls[0]?.depth,'0');assert.equal(local.reads,0);assert.equal(writes.length,before);
+});
+test('editing one branch does not list unchanged siblings',async()=>{
+  const {engine,remote}=fixture();for(let i=0;i<50;i++)remote.set(`f-${i}/note.md`,'a');await success(engine);remote.reset();
+  remote.set('f-7/note.md','changed');await success(engine);
+  const listed=remote.calls.filter(c=>c.method==='PROPFIND'&&c.depth==='1').map(c=>c.path);
+  assert.deepEqual(listed,['','f-7']);
+});
+test('restart reuses the remote tree and detects offline local edits',async()=>{
+  const first=fixture();first.local.set('note.txt','initial');await success(first.engine);
+  first.local.set('note.txt','offline edit');first.remote.reset();
+  const second=fixture(structuredClone(first.engine.state),settings(),first.remote,first.local);await success(second.engine);
+  assert.equal(new TextDecoder().decode(first.remote.files.get('note.txt')),'offline edit');
+  assert.equal(first.remote.calls.filter(c=>c.method==='PROPFIND'&&c.depth==='1').length,1); // own previous upload changed root
+});
+test('restart with a fully warm cache performs no local file reads',async()=>{
+  const first=fixture();first.remote.set('a.md','a');await success(first.engine);first.remote.reset();first.local.reads=0;
+  const second=fixture(structuredClone(first.engine.state),settings(),first.remote,first.local);await success(second.engine);
+  assert.equal(first.local.reads,0);assert.equal(first.remote.calls.filter(c=>c.depth==='1').length,0);
+});
+test('simultaneous edits preserve local and remote versions and block overwrites',async()=>{
+  const {engine,local,remote}=fixture();remote.set('note.md','initial');await success(engine);
+  local.set('note.md','local edit');engine.mark('note.md');remote.set('note.md','remote edit');await success(engine);
+  assert.equal(local.text('note.md'),'local edit');const conflict=engine.state.conflicts['note.md'];assert.ok(conflict);assert.equal(local.text(conflict.copyPath),'remote edit');
+  await success(engine);assert.equal(new TextDecoder().decode(remote.files.get('note.md')),'remote edit');
+  await engine.resolve('note.md','local');assert.equal(new TextDecoder().decode(remote.files.get('note.md')),'local edit');assert.equal(engine.state.conflicts['note.md'],undefined);
+});
+test('conflict resolver refuses to overwrite a newer local edit',async()=>{
+  const {engine,local,remote}=fixture();local.set('note.md','local');remote.set('note.md','remote');await success(engine);local.set('note.md','newest');
+  await assert.rejects(engine.resolve('note.md','remote'),/changed again/);assert.equal(local.text('note.md'),'newest');
+});
+test('conflict resolver supports keeping the remote version',async()=>{
+  const {engine,local,remote}=fixture();local.set('a.txt','local');remote.set('a.txt','remote');await success(engine);await engine.resolve('a.txt','remote');assert.equal(local.text('a.txt'),'remote');
+});
+test('upload-only image collision never downloads bytes',async()=>{
+  const {engine,local,remote}=fixture();local.set('same.png','local',true);remote.set('same.png','remote');await success(engine);
+  assert.ok(engine.state.conflicts['same.png']);assert.equal(remote.calls.some(c=>c.method==='GET'&&c.path==='same.png'),false);assert.equal(local.text('same.png'),'local');
+});
+test('a local edit during download becomes a conflict instead of being overwritten',async()=>{
+  const {engine,local,remote}=fixture();remote.set('a.md','first');await success(engine);remote.set('a.md','remote update');
+  remote.afterGet=path=>{if(path==='a.md')local.set(path,'typing while downloading');};
+  await success(engine);assert.equal(local.text('a.md'),'typing while downloading');assert.ok(engine.state.conflicts['a.md']);
+});
+test('remote images are not deleted when absent locally, even with deletions enabled',async()=>{
+  const config=settings();config.syncDeletions=true;const {engine,remote}=fixture(undefined,config);remote.set('nas-only.png','image');await success(engine);await success(engine);
+  assert.equal(remote.files.has('nas-only.png'),true);assert.equal(remote.calls.some(c=>['GET','DELETE','MOVE'].includes(c.method)&&c.path==='nas-only.png'),false);
+});
+test('deletions are not propagated by default',async()=>{
+  const {engine,local,remote}=fixture();local.set('a.md','a');remote.set('b.md','b');await success(engine);
+  local.files.delete('a.md');engine.mark('a.md');remote.remove('b.md');await success(engine);
+  assert.equal(remote.files.has('a.md'),true);assert.equal(local.files.has('b.md'),true);
+});
+test('opt-in local deletion archives remote note, remote deletion uses local trash',async()=>{
+  const config=settings();config.syncDeletions=true;const {engine,local,remote}=fixture(undefined,config);remote.set('a.md','a');remote.set('b.txt','b');await success(engine);
+  local.files.delete('a.md');engine.mark('a.md');remote.remove('b.txt');await success(engine);
+  assert.equal(remote.files.has('a.md'),false);assert.equal(local.files.has('b.txt'),false);assert.ok([...remote.files.keys()].some(k=>k.startsWith('.opencloud-sync/trash/')));
+});
+test('permission errors leave local notes and the previous tree intact',async()=>{
+  const {engine,local,remote}=fixture();remote.set('a/note.md','a');await success(engine);const cache=JSON.stringify(engine.state.directories);
+  remote.set('a/note.md','changed');remote.failPath='a';await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(local.text('a/note.md'),'a');assert.equal(JSON.stringify(engine.state.directories),cache);
+  remote.failPath=null;await success(engine);assert.equal(local.text('a/note.md'),'changed');
+});
+test('malformed XML never implies remote deletion',async()=>{
+  const config=settings();config.syncDeletions=true;const {engine,local,remote}=fixture(undefined,config);remote.set('a.md','a');await success(engine);remote.malformed=true;await engine.sync();
+  assert.equal(engine.progress.phase,'error');assert.equal(local.text('a.md'),'a');
+});
+test('servers without enforced PUT preconditions are refused',async()=>{
+  const {engine,remote}=fixture();remote.ignorePutCondition=true;await engine.sync();assert.equal(engine.progress.phase,'error');assert.match(engine.progress.error,/conditional updates/);
+});
+test('servers without Overwrite:F are refused',async()=>{
+  const {engine,remote}=fixture();remote.ignoreMoveCondition=true;await engine.sync();assert.equal(engine.progress.phase,'error');assert.match(engine.progress.error,/safe file creation/);
+});
+test('atomic create cannot overwrite another device new file',async()=>{
+  const remote=new MemoryDav();const client=new DavClient(settings(),'fake',remote.transport);await client.ensureRoot();remote.set('a.md','other device');
+  await assert.rejects(client.upload('a.md',encode('my version')),error=>error instanceof DavError&&error.status===412);
+  assert.equal(new TextDecoder().decode(remote.files.get('a.md')),'other device');
+});
+test('conditional update cannot overwrite a newer remote version',async()=>{
+  const remote=new MemoryDav();const client=new DavClient(settings(),'fake',remote.transport);remote.set('a.md','initial');const etag=remote.tags.get('a.md')!;remote.set('a.md','remote update');
+  await assert.rejects(client.upload('a.md',encode('mine'),etag),error=>error instanceof DavError&&error.status===412);
+});
+test('explicitly excluded directory is never traversed',async()=>{
+  const config=settings();config.rules.unshift({name:'Skip media tree',kind:'regex',pattern:'^Photos/',mode:'ignore'});
+  const {engine,remote,local}=fixture(undefined,config);remote.set('Photos/deep/note.md','skip');remote.set('Notes/a.md','read');await success(engine);
+  assert.equal(local.files.has('Photos/deep/note.md'),false);assert.equal(remote.calls.some(c=>c.method==='PROPFIND'&&c.path.startsWith('Photos/')),false);
+});
+test('changing destination never reuses the previous synchronization baseline',()=>{
+  const first=fixture();first.engine.state.baselines['a.md']={hash:'fake',etag:'"fake"',mtime:1,size:1};const config=settings();config.remotePath='/Other';
+  const second=fixture(first.engine.state,config);assert.deepEqual(second.engine.state.baselines,{});
+});
+test('a failed remote edit download resumes after a full process restart',async()=>{
+  const first=fixture();first.remote.set('a.md','first');await success(first.engine);first.remote.set('a.md','updated');first.remote.failPath='a.md';
+  await first.engine.sync();assert.equal(first.engine.progress.phase,'error');assert.equal(first.local.text('a.md'),'first');
+  first.remote.failPath=null;
+  const second=fixture(structuredClone(first.engine.state),settings(),first.remote,first.local);await success(second.engine);assert.equal(first.local.text('a.md'),'updated');
+});
+test('a failed local trash operation resumes after restart',async()=>{
+  const config=settings();config.syncDeletions=true;const first=fixture(undefined,config);first.remote.set('a.md','first');await success(first.engine);
+  const original=first.local.trash.bind(first.local);first.local.trash=async()=>{throw new Error('Trash unavailable');};first.remote.remove('a.md');await first.engine.sync();assert.equal(first.engine.progress.phase,'error');
+  first.local.trash=original;const second=fixture(structuredClone(first.engine.state),config,first.remote,first.local);await success(second.engine);assert.equal(first.local.files.has('a.md'),false);
+});
+test('custom configuration directories are excluded from rules and traversal',()=>{
+  const rules=new Rules(settings().rules,['Settings']);assert.equal(rules.mode('Settings/plugin/readme.md'),'ignore');assert.equal(rules.skipDirectory('Settings'),true);assert.equal(rules.mode('notes/Settings.md'),'both');
+});

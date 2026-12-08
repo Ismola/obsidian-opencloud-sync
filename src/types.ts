@@ -1,0 +1,44 @@
+export type Mode = 'both' | 'upload' | 'download' | 'ignore';
+export interface Rule { name: string; kind: 'extensions' | 'regex'; pattern: string; mode: Mode; embeddedOnly?: boolean }
+export interface Settings {
+  enabled: boolean; url: string; spaceId: string; username: string; secretName: string;
+  remotePath: string; pollSeconds: number; debounceMs: number; concurrency: number;
+  syncDeletions: boolean; rules: Rule[];
+}
+export const DEFAULTS: Settings = {
+  enabled: false, url: '', spaceId: '', username: '', secretName: '', remotePath: '/Obsidian',
+  pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false,
+  rules: [
+    {name: 'Notes', kind: 'extensions', pattern: 'md,txt', mode: 'both'},
+    {name: 'Embedded images', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif', mode: 'upload', embeddedOnly: true}
+  ]
+};
+export interface RemoteEntry { path: string; etag: string; directory: boolean; size: number }
+export interface LocalEntry { path: string; mtime: number; size: number; embedded: boolean }
+export interface Baseline { hash: string; etag: string; mtime: number; size: number }
+export interface DirectoryCache { etag: string; children: RemoteEntry[] }
+export interface Conflict { path: string; localHash: string; remoteEtag: string; copyPath: string; at: number }
+export interface State {
+  version: 1; target: string; baselines: Record<string, Baseline>;
+  directories: Record<string, DirectoryCache>; conflicts: Record<string, Conflict>;
+  capabilities: boolean; lastSuccess: number;
+}
+export function emptyState(target: string): State {
+  return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0};
+}
+export interface LocalVault {
+  readonly excludedPrefixes?: string[];
+  list(): LocalEntry[]; stat(path: string): Promise<LocalEntry | null>;
+  read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null): Promise<void>;
+  trash(path: string): Promise<void>; embedded(path: string): boolean;
+}
+export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }
+export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
+export type Transport = (request: TransferRequest) => Promise<TransferResponse>;
+export interface Progress {
+  phase: 'paused' | 'idle' | 'checking' | 'uploading' | 'downloading' | 'error';
+  current: string; done: number; total: number; uploads: number; downloads: number;
+  requests: number; bytes: number; elapsedMs: number; lastSuccess: number;
+  conflicts: number; error: string;
+}
+export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:''});

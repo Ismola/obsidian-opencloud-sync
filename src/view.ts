@@ -1,0 +1,57 @@
+import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
+import type OpenCloudSync from './main';
+export const VIEW_TYPE='opencloud-sync-status';
+export class SyncStatusView extends ItemView {
+  constructor(leaf:WorkspaceLeaf,private plugin:OpenCloudSync){super(leaf);}
+  getViewType():string{return VIEW_TYPE;}
+  getDisplayText():string{return 'OpenCloud sync';}
+  getIcon():string{return 'cloud-upload';}
+  async onOpen():Promise<void>{this.render();}
+  render():void {
+    const root=this.contentEl;root.empty();root.addClass('opencloud-sync-panel');
+    const p=this.plugin.progress;
+    const header=root.createDiv({cls:'ocs-header'});const logo=header.createDiv({cls:'ocs-logo'});setIcon(logo,'cloud-upload');
+    const title=header.createDiv();title.createEl('h2',{text:'OpenCloud Sync'});title.createEl('p',{text:'Your notes, on your own cloud.',cls:'ocs-muted'});
+    const actions=root.createDiv({cls:'ocs-actions'});
+    const sync=actions.createEl('button',{text:'Sync now',cls:'mod-cta'});sync.disabled=!this.plugin.settings.enabled||!!this.plugin.engine?.running;sync.onclick=()=>void this.plugin.syncNow();
+    const pause=actions.createEl('button',{text:this.plugin.settings.enabled?'Pause':'Resume'});pause.onclick=()=>void this.plugin.toggle();
+    actions.createEl('button',{text:'Settings'}).onclick=()=>this.plugin.openSettings();
+    const state=root.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':'refresh-cw');
+    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',checking:'Checking for changes',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
+    state.createEl('strong',{text:labels[p.phase]});
+    if(p.current)root.createEl('p',{text:p.current,cls:'ocs-current'});
+    if(p.error)root.createEl('p',{text:p.error,cls:'ocs-error'});
+    const progress=root.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
+    root.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:'No files waiting to transfer',cls:'ocs-muted'});
+    const metrics=root.createDiv({cls:'ocs-metrics'});
+    for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
+      const card=metrics.createDiv({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});
+    }
+    root.createEl('p',{text:p.lastSuccess?'Last check: '+new Date(p.lastSuccess).toLocaleTimeString()+' · '+(p.elapsedMs/1000).toFixed(2)+' s':'Waiting for the first successful sync.',cls:'ocs-muted'});
+    root.createEl('h3',{text:'File directions'});
+    const rules=root.createDiv({cls:'ocs-policy'});
+    const directions={both:'↔ Both ways',upload:'↑ Upload only',download:'↓ Download only',ignore:'Excluded'};
+    for(const rule of this.plugin.settings.rules) {
+      const row=rules.createDiv({cls:'ocs-policy-row'});row.createSpan({text:rule.name||rule.pattern});row.createSpan({text:directions[rule.mode]+(rule.embeddedOnly?' · embedded':'')});
+    }
+    const conflicts=Object.values(this.plugin.engine?.state.conflicts??{});
+    if(conflicts.length) {
+      root.createEl('h3',{text:'Conflicts'});
+      for(const conflict of conflicts) {
+        const row=root.createDiv({cls:'ocs-conflict'});row.createEl('strong',{text:conflict.path});
+        row.createEl('p',{text:'Both versions are preserved. Choose which version should become the shared note.',cls:'ocs-muted'});
+        if(conflict.copyPath)row.createEl('button',{text:'View remote copy'}).onclick=()=>void this.app.workspace.openLinkText(conflict.copyPath,'',false);
+        for(const [label,choice]of [['Use local','local'],['Use remote','remote']] as const) {
+          const button=row.createEl('button',{text:label});button.disabled=!!this.plugin.engine?.running||(choice==='remote'&&!this.plugin.engine?.rules.download(conflict.path));
+          button.onclick=()=>void this.plugin.engine?.resolve(conflict.path,choice).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
+        }
+        row.createEl('button',{text:'Refresh'}).onclick=()=>void this.plugin.engine?.refreshConflict(conflict.path).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
+      }
+    }
+    root.createEl('h3',{text:'Recent activity'});
+    if(!this.plugin.history.length)root.createEl('p',{text:'Transfers will appear here.',cls:'ocs-muted'});
+    for(const event of this.plugin.history.slice(0,12)) {
+      const row=root.createDiv({cls:'ocs-activity'});row.createSpan({text:event.phase==='uploading'?'↑':'↓'});row.createSpan({text:event.path});row.createSpan({text:new Date(event.at).toLocaleTimeString(),cls:'ocs-muted'});
+    }
+  }
+}

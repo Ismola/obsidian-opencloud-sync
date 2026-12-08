@@ -1,0 +1,17 @@
+{
+  "$kind": "http-request",
+  "order": 6000,
+  "method": "MOVE",
+  "url": "{{test_url}}/stage.md",
+  "headers": {
+    "Destination": "{{test_url}}/nested/probe.md",
+    "Overwrite": "F"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Atomic create refuses existing target',()=>pm.response.to.have.status(412));"
+    }
+  ]
+}

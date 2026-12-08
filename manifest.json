@@ -1,0 +1,10 @@
+{
+  "id": "opencloud-sync",
+  "name": "OpenCloud Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.12.7",
+  "description": "Sync notes efficiently with OpenCloud using folder ETags, file rules, and upload-only images.",
+  "author": "Ismola",
+  "authorUrl": "https://github.com/ismola",
+  "isDesktopOnly": false
+}

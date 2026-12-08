@@ -1,0 +1,111 @@
+# Validation and observed performance
+
+Tested on **8 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
+and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricted
+to new subfolders of a dedicated development-test prefix. No production vault
+was copied, modified, or benchmarked.
+
+## Automated regression suite
+
+`npm test`: **31 tests passed, 0 failed**. The suite covers:
+
+- Default MD/TXT rules, upload-only embedded images, ordered regex filters,
+  ignored subtrees, internal folders, and custom vault configuration folders.
+- New files and edits in both directions, persisted caches, offline edits,
+  and warm restarts.
+- Simultaneous edits, preserved conflict copies, explicit conflict resolution,
+  and edits occurring during downloads.
+- Atomic creation and conditional-update safeguards.
+- Opt-in deletions, archival, and images absent from the local vault.
+- Permission failures, malformed XML, and recovery after a process restart
+  following a failed remote update or trash operation.
+- A synthetic **10,000-note** tree: a warm unchanged check makes one request,
+  reads zero local files, and does not rewrite the persisted state.
+
+The synthetic transport is used for deterministic regression checks, not as
+evidence of NAS network speed.
+
+`npm run check`, `npm run build`, and `node scripts/check-bundle.mjs` pass.
+The bundle has only `obsidian` as an external runtime dependency; Node APIs stay
+in development tooling.
+
+## Live engine against OpenCloud
+
+Fixture: **1,000 Markdown notes**, one TXT file, **100 remote image fixtures**,
+20 note subfolders and one media folder. Local storage in this test uses an
+in-memory adapter; network requests target the real NAS.
+
+| Operation | Observed duration | Plugin requests |
+| --- | ---: | ---: |
+| Initial discovery and 1,001 note downloads | 109.51 s | 1,033 |
+| Warm unchanged check 1 | 0.404 s | 1 |
+| Warm unchanged check 2 | 0.307 s | 1 |
+| Warm unchanged check 3 | 0.308 s | 1 |
+| Existing local note edit | 0.717 s | 2 |
+| Remote note edit, including changed-branch discovery | 3.382 s | 5 |
+| New local TXT | 1.838 s | 4 |
+| New embedded local image | 1.854 s | 4 |
+| Simultaneous edits preserved as a conflict | 1.946 s | 4 |
+| Unchanged check after transfers | 0.311 s | 1 |
+| Restart with persisted state | 0.820 s | 2 |
+
+The 100 NAS image fixtures were not downloaded. Startup performs an extra
+metadata validation. Network timings vary; these are observations from one
+test session, not service-level guarantees.
+
+Machine-readable results: [live-engine.json](../artifacts/live-engine.json).
+
+## Automatic synchronization inside real Obsidian
+
+The compiled plugin was loaded into a separate Obsidian profile and test vault.
+The measurements include the edit debounce or remote polling delay and the
+observer's verification request. They are not just individual HTTP durations.
+
+| Automatic action | Observed end-to-end duration |
+| --- | ---: |
+| Create a Markdown note → NAS | 2.448 s |
+| Edit an existing Markdown note → NAS | 2.245 s |
+| Edit a Markdown note on NAS → Obsidian | 3.216 s |
+| Create a TXT file → NAS | 2.107 s |
+| Create a TXT file on NAS → Obsidian | 3.066 s |
+| Embed a local image in a note → NAS | 2.977 s |
+
+Also verified in the running app:
+
+- NAS-only PNG and PDF files remained absent locally; the plugin made no GET
+  requests for them.
+- Concurrent edits preserved both local and remote note versions.
+- Explicitly choosing the local version resolved the conflict on the NAS.
+- The dashboard rendered at desktop and narrow desktop viewport widths.
+
+Machine-readable results: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+Screenshots: [desktop](images/dashboard-desktop.png),
+[narrow desktop](images/dashboard-narrow-desktop.png).
+
+## Saved WebDAV contract checks
+
+`node scripts/api-checks.mjs` runs the committed Postman collection against a new
+isolated folder. **7 requests, 11 assertions passed, 0 failed; exit code 0.**
+The checks cover nested ETag propagation, TXT reads, stale-write rejection and
+non-overwriting moves. No account binding or cloud event reporting is used.
+Credentials are injected from ignored `.env` through a private temporary file,
+which is removed afterward.
+
+Collection: [opencloud-contract](../postman/collections/opencloud-contract).
+Sanitized output: [postman.txt](../artifacts/postman.txt). The example hostname
+in that output is a redaction; the requests actually targeted the NAS.
+
+## Limits
+
+- **Android and iOS hardware have not been tested.** The plugin uses portable
+  Obsidian/browser APIs and its manifest allows mobile installation. A narrow
+  desktop viewport is not a mobile-device test.
+- Direct edits to NAS filesystem files were not exercised; remote edits used
+  WebDAV. OpenCloud must index direct filesystem changes and propagate ETags.
+- The first sync and a changed directory containing very many immediate children
+  still require listing those children.
+- The synchronization settings do not enable background operation after a
+  mobile OS suspends Obsidian.
+- Default bilateral formats are MD/TXT. Advanced rules may permit binary
+  downloads; binary overwrites retain local backup copies, while MD/TXT writes
+  use Obsidian's atomic text-processing API.

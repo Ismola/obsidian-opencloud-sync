@@ -1,0 +1,170 @@
+# OpenCloud Sync
+
+An **Obsidian-only** plugin for fast, selective synchronization with your own
+OpenCloud server. Supports desktop and mobile APIs without a companion server.
+
+![OpenCloud Sync dashboard](docs/images/dashboard-desktop.png)
+
+## What it does
+
+- Automatically uploads local edits after a short delay and checks for remote
+  changes while Obsidian is open.
+- Uses persistent **folder ETags**: an unchanged remote tree needs one metadata
+  request, regardless of the number of cached notes.
+- Synchronizes `.md` and `.txt` in both directions by default.
+- Uploads locally embedded images without downloading images already on the NAS.
+- Lets you create ordered extension or regular-expression rules with **both
+  ways**, **upload only**, **download only**, and **exclude** directions.
+- Shows progress, request counts, uploads, downloads, recent activity and conflicts.
+- Preserves conflicting versions and offers explicit local/remote resolution.
+- Keeps credentials in the **Obsidian keychain** rather than plugin settings.
+
+This is an independent plugin, not an official OpenCloud or Obsidian product.
+
+## Install
+
+Until the community-directory submission is accepted, install the release with
+[BRAT](https://github.com/TfTHacker/obsidian42-brat), using
+`ismola/obsidian-opencloud-sync`, or manually:
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the
+   [latest release](https://github.com/ismola/obsidian-opencloud-sync/releases/latest).
+2. Put them in `<vault>/<config-directory>/plugins/opencloud-sync/`.
+   The default configuration directory is `.obsidian`.
+3. Reload Obsidian and enable **OpenCloud Sync** under community plugins.
+
+Requires Obsidian **1.12.7+** and an OpenCloud server with folder ETag propagation,
+conditional updates and `MOVE` with `Overwrite: F`. The connection checks these
+write safeguards before syncing. Use a copied vault and a dedicated remote folder
+for your first connection. Run one synchronization tool per vault.
+
+## Connect
+
+1. Create or choose the target folder in OpenCloud.
+2. Enter the server URL, Space ID, username and remote folder in plugin settings.
+   A Space WebDAV URL looks like:
+   `https://cloud.example.com/remote.php/dav/spaces/storage-id$space-id/`.
+3. Select or create your app token in the Obsidian keychain control.
+4. Review the file rules, enable automatic synchronization, and select
+   **Save and reconnect**.
+5. Open the cloud ribbon button to see the dashboard.
+
+The first sync discovers matching remote files and reconciles existing local
+files. If both sides have different content without a common baseline, neither
+version is silently overwritten: a conflict is shown instead.
+
+## Rules and images
+
+Rules are evaluated in order; the **first match wins**. Everything unmatched is
+excluded. Extensions are case-insensitive and comma-separated. Regexes match
+the relative path, with `/` as the separator. Simple, portable expressions are
+supported; backreferences, lookbehind and repeated groups are rejected.
+
+| Match | Direction | Result |
+| --- | --- | --- |
+| Extensions `md,txt` | Both ways | Default note synchronization |
+| Extensions `png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif` | Upload only + embedded only | Default image behavior |
+| Regex `^Photos/` placed first | Exclude | Skips that entire remote subtree |
+| Regex `\.(md\|txt)$` | Both ways | Alternative note rule |
+| Regex `^Reference/` | Download only | Bring matching remote files to this vault |
+
+The **embedded only** option recognizes Markdown embeds through Obsidian's
+metadata cache. Images already on the NAS are not automatically downloaded,
+compared by downloading their contents, or deleted because they are absent
+locally. An image present only on the NAS will not render on another client
+until you obtain a local copy separately.
+
+Internal dot folders, the vault configuration directory, and
+`OpenCloud sync conflicts/` are always excluded. Files inside excluded folders
+are never treated as missing synchronized files.
+
+## Conflicts and deletions
+
+Conflicting local notes stay in place. A remote note copy is saved under
+`OpenCloud sync conflicts/`, and the dashboard provides **Use local**, **Use remote**
+and **Refresh** actions. Upload-only collisions never trigger a remote download;
+they require explicit resolution. Conflict copies remain available afterward.
+
+Deletion propagation is **off by default**. When enabled, it applies only to
+two-way rules. Local note deletions move the NAS version into
+`.opencloud-sync/trash/<timestamp-and-id>/<original-path>`; remote note deletions
+use Obsidian's configured trash. Large remote deletion batches are paused for
+review. Renames are reconciled as a new path plus an old-path deletion when
+deletions are enabled, so a rename can temporarily leave both names present.
+
+The plugin does not provide end-to-end encryption or automatic trash retention.
+Keep independent backups before enabling deletion propagation.
+
+## Performance
+
+The default remote check interval is **2 seconds**, local edit delay **600 ms**,
+and maximum concurrent operations **4**. These can be changed in settings.
+
+- An unchanged warm tree performs **one `PROPFIND Depth: 0`**.
+- Changed directory ETags guide bounded traversal into modified branches only.
+- Local events and a startup stat comparison find edits; unchanged idle checks
+  do not read or hash all notes, or rewrite the full state file.
+- The first sync still needs to discover the tree and download eligible notes.
+  A flat folder containing thousands of files must be relisted when it changes.
+- Changes made directly on the NAS filesystem must first be detected by
+  OpenCloud and reflected in its folder ETags. This plugin cannot detect changes
+  the server itself has not indexed.
+- Mobile operating systems suspend background apps. Synchronization runs while
+  Obsidian is active, and resumes checks on returning to the app or reconnecting.
+
+Observed measurements and test scope are recorded in
+[the test report](docs/TESTING.md). Narrow desktop screenshots are not evidence
+of Android or iOS hardware testing.
+
+## Privacy and network use
+
+An OpenCloud account and network access to your configured server are required.
+The plugin sends WebDAV requests only to that server. There is no telemetry,
+advertising, payment, external synchronization backend or companion daemon.
+
+Only vault files matching your rules are transferred. The plugin stores local
+file paths, hashes, timestamps, ETags and conflict information inside its own
+configuration directory. Credentials are read from the Obsidian keychain.
+The initial capability check creates and removes unique probe files in
+`.opencloud-sync/probes/` inside your chosen remote folder. Safe new-file uploads
+use `.opencloud-sync/staging/` and an atomic non-overwriting move.
+
+The plugin does not access local files outside the vault. Development scripts
+read the ignored repository `.env` only when explicitly run; `.env.example`
+contains fictitious credentials.
+
+## Development and tests
+
+```sh
+npm ci
+npm run check
+npm test
+npm run build
+```
+
+The production bundle contains browser-compatible code and the Obsidian API;
+Node APIs are confined to development scripts and tests.
+
+For live NAS tests, copy `.env.example` to `.env`, enter a test app token and
+retain the dedicated `/OpenCloud-Sync-Development-Test` prefix:
+
+```sh
+npm run test:live
+```
+
+This creates synthetic files only inside a new subfolder of the configured test
+prefix. It defaults to 1,000 notes and 100 remote image fixtures. Set
+`LIVE_NOTE_COUNT` to change the note count, up to 5,000. Do not point these tests
+at a real vault. Fixtures are left in the test folder for review.
+
+The real Obsidian desktop test is `scripts/obsidian-live.py`. It needs Python
+`requests` and `websocket-client`, an installed `obsidian` executable, and a GUI
+session. It creates a separate app profile and vault under ignored directories.
+See [AGENTS.md](AGENTS.md) for repository rules.
+
+## License
+
+[MIT](LICENSE). The plugin is written independently; it is not a fork of MySync
+or Remotely Save. Bundled XML parsing uses
+[fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) under MIT;
+see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

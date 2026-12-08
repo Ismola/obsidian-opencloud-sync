@@ -1,0 +1,141 @@
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import type { RemoteEntry, Settings, TransferRequest, TransferResponse, Transport } from './types';
+import { INTERNAL, safePath } from './rules';
+import { arrayBuffer, sleep } from './util';
+
+const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
+const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
+const decodeXml=(s:string)=>s.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+const items = <T>(value:T|T[]|undefined):T[] => value===undefined?[]:Array.isArray(value)?value:[value];
+export class DavError extends Error { constructor(public status:number){super(`OpenCloud returned HTTP ${status}.`);} }
+export class DavClient {
+  readonly root: string; requests=0; bytes=0;
+  private auth: string; private ensured=new Set<string>();
+  constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{}) {
+    const origin=new URL(settings.url);
+    if(origin.protocol!=='https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))throw new Error('Use HTTPS for your OpenCloud server.');
+    if(origin.username||origin.password||origin.search||origin.hash)throw new Error('Use a server URL without embedded credentials or query parameters.');
+    const root=settings.remotePath.replace(/^\/+|\/+$/g,'');safePath(root,true);
+    if(!settings.spaceId || /[\/\\?#\x00-\x1f]/.test(settings.spaceId))throw new Error('Enter a valid Space ID.');
+    this.root=origin.toString().replace(/\/+$/,'')+'/remote.php/dav/spaces/'+encodeURIComponent(settings.spaceId)+(root?'/'+root.split('/').map(encodeURIComponent).join('/'):'');
+    this.auth='Basic '+btoa(Array.from(new TextEncoder().encode(settings.username+':'+password),c=>String.fromCharCode(c)).join(''));
+  }
+  url(path:string):string {safePath(path,true);return this.root+'/'+path.split('/').map(encodeURIComponent).join('/');}
+  resetMetrics():void {this.requests=0;this.bytes=0;}
+  async request(method:string,path:string,headers:Record<string,string>={},body?:string|ArrayBuffer):Promise<TransferResponse> {
+    return this.send({url:this.url(path),method,headers:{Authorization:this.auth,...headers},body});
+  }
+  private async send(request:TransferRequest):Promise<TransferResponse> {
+    for(let attempt=0;;attempt++) {
+      this.requests++;this.tick();
+      const response=await this.transport(request);
+      response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
+      this.bytes+=response.data.byteLength;this.tick();
+      if((response.status===429||response.status>=500)&&attempt<2) {await sleep(Math.min(5000,Number(response.headers['retry-after']||0)*1000||250*3**attempt));continue;}
+      return response;
+    }
+  }
+  async ensureRoot():Promise<void> {
+    const response=await this.request('PROPFIND','',{Depth:'0','Content-Type':'application/xml'},BODY);
+    if(response.status===404)throw new Error('The remote folder does not exist. Create the chosen folder in OpenCloud first.');
+    if(response.status!==207)throw new DavError(response.status);
+    this.parse(response,'');this.ensured.add('');
+  }
+  async ensureDirectory(path:string):Promise<void> {
+    safePath(path,true);if(this.ensured.has(path))return;
+    const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
+    if(path) {await this.ensureDirectory(parent);const response=await this.request('MKCOL',path);if(![201,405].includes(response.status))throw new DavError(response.status);}
+    this.ensured.add(path);
+  }
+  private parse(response:TransferResponse, directory:string):RemoteEntry[] {
+    const xml=new TextDecoder().decode(response.data);
+    if(/<!DOCTYPE|<!ENTITY/i.test(xml)||XMLValidator.validate(xml)!==true)throw new Error('Invalid WebDAV XML; synchronization stopped.');
+    const document=parser.parse(xml) as {multistatus?:{response?:unknown[]|unknown}};
+    const responses=items(document.multistatus?.response) as Record<string,unknown>[];
+    if(!responses.length)throw new Error('Empty WebDAV listing; synchronization stopped.');
+    const base=new URL(this.root).pathname;
+    const seen=new Set<string>();const result:RemoteEntry[]=[];
+    for(const r of responses) {
+      if(typeof r.href!=='string')throw new Error('Missing WebDAV resource path.');
+      const href=new URL(decodeXml(r.href),this.root+'/');
+      if(href.origin!==new URL(this.root).origin)throw new Error('WebDAV returned a different server.');
+      let decoded:string;
+      try{decoded=decodeURIComponent(href.pathname);}catch{throw new Error('Invalid encoded WebDAV path.');}
+      const decodedBase=decodeURIComponent(base);
+      if(decoded!==decodedBase && decoded!==decodedBase+'/' && !decoded.startsWith(decodedBase+'/'))throw new Error('WebDAV returned a path outside the selected folder.');
+      const path=decoded.slice(decodedBase.length).replace(/^\/+|\/+$/g,'');safePath(path,true);
+      if(path!==directory && (path.includes('/')?path.slice(0,path.lastIndexOf('/')):'')!==directory)throw new Error('WebDAV listing escaped the requested directory.');
+      if(seen.has(path))throw new Error('Duplicate WebDAV path.');seen.add(path);
+      const successful=items(r.propstat as Record<string,unknown>|Record<string,unknown>[]).filter(s=>typeof s.status==='string'&&/\s200\s/.test(s.status));
+      const prop=Object.assign({},...successful.map(s=>s.prop)) as Record<string,unknown>;
+      if(typeof prop.getetag!=='string'||!prop.getetag)throw new Error('Missing ETag or incomplete WebDAV listing.');
+      if(!/^"[^"\r\n]*"$/.test(decodeXml(prop.getetag)))throw new Error('The server must provide strong, quoted ETags.');
+      const type=prop.resourcetype;
+      const isDirectory=!!type&&typeof type==='object'&&'collection' in type;
+      result.push({path,etag:decodeXml(prop.getetag),directory:isDirectory,size:Number(prop.getcontentlength||0)});
+      if(isDirectory)this.ensured.add(path);
+    }
+    if(!result.some(entry=>entry.path===directory))throw new Error('Incomplete WebDAV listing.');
+    return result;
+  }
+  async list(path:string):Promise<RemoteEntry[]> {
+    const response=await this.request('PROPFIND',path,{Depth:'1','Content-Type':'application/xml'},BODY);
+    if(response.status!==207)throw new DavError(response.status);
+    return this.parse(response,path);
+  }
+  async stat(path:string):Promise<RemoteEntry|null> {
+    const response=await this.request('PROPFIND',path,{Depth:'0','Content-Type':'application/xml'},BODY);
+    if(response.status===404)return null;
+    if(response.status!==207)throw new DavError(response.status);
+    const result=this.parse(response,path);return result.find(entry=>entry.path===path)??null;
+  }
+  async download(path:string,etag:string):Promise<Uint8Array> {
+    const response=await this.request('GET',path,{'If-Match':etag});
+    if(response.status!==200)throw new DavError(response.status);
+    // Some WebDAV frontends ignore GET conditions: verify the returned validator.
+    if(response.headers.etag!==etag)throw new DavError(412);
+    return new Uint8Array(response.data);
+  }
+  async upload(path:string,data:Uint8Array,etag?:string):Promise<RemoteEntry> {
+    safePath(path);await this.ensureDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');
+    if(etag) {
+      const response=await this.request('PUT',path,{'If-Match':etag,'Content-Type':'application/octet-stream'},arrayBuffer(data));
+      if(![200,201,204].includes(response.status))throw new DavError(response.status);
+      if(response.headers.etag)return {path,etag:response.headers.etag,directory:false,size:data.length};
+    } else {
+      // OpenCloud can ignore If-None-Match on PUT. Stage then MOVE with
+      // Overwrite: F, which atomically refuses an already-created target.
+      await this.ensureDirectory(INTERNAL+'/staging');
+      const staging=INTERNAL+'/staging/'+crypto.randomUUID();
+      const put=await this.request('PUT',staging,{'Content-Type':'application/octet-stream'},arrayBuffer(data));
+      if(![200,201,204].includes(put.status))throw new DavError(put.status);
+      const moved=await this.request('MOVE',staging,{Destination:this.url(path),Overwrite:'F'});
+      if(![201,204].includes(moved.status)) {
+        await this.request('DELETE',staging).catch(()=>undefined);
+        throw new DavError(moved.status);
+      }
+      if(moved.headers.etag)return {path,etag:moved.headers.etag,directory:false,size:data.length};
+    }
+    const metadata=await this.stat(path);if(!metadata||metadata.directory)throw new Error('Uploaded file metadata is unavailable.');
+    return metadata;
+  }
+  async archive(path:string,etag:string):Promise<void> {
+    const current=await this.stat(path);if(!current)return;if(current.etag!==etag)throw new DavError(412);
+    const destination=INTERNAL+'/trash/'+Date.now()+'-'+crypto.randomUUID()+'/'+path;
+    await this.ensureDirectory(destination.slice(0,destination.lastIndexOf('/')));
+    const response=await this.request('MOVE',path,{Destination:this.url(destination),'If-Match':etag,Overwrite:'F'});
+    if(![201,204].includes(response.status))throw new DavError(response.status);
+  }
+  async verifyCapabilities():Promise<void> {
+    await this.ensureDirectory(INTERNAL+'/probes');
+    const id=crypto.randomUUID();const one=INTERNAL+'/probes/'+id;const two=one+'-other';
+    try {
+      const first=await this.request('PUT',one,{},'one');if(![201,204].includes(first.status))throw new DavError(first.status);
+      const wrong=await this.request('PUT',one,{'If-Match':'"opencloud-sync-invalid-etag"'},'must-not-write');
+      if(wrong.status!==412)throw new Error('This server does not enforce conditional updates. Sync remains stopped.');
+      const second=await this.request('PUT',two,{},'two');if(![201,204].includes(second.status))throw new DavError(second.status);
+      const move=await this.request('MOVE',two,{Destination:this.url(one),Overwrite:'F'});
+      if(move.status!==412)throw new Error('This server does not enforce safe file creation. Sync remains stopped.');
+    } finally {await this.request('DELETE',one).catch(()=>undefined);await this.request('DELETE',two).catch(()=>undefined);}
+  }
+}

@@ -1,0 +1,206 @@
+"""Real Obsidian desktop test. Requires requests and websocket-client.
+
+Run from the repository root after npm run build. Uses an isolated app profile,
+vault and remote folder. Reads ignored .env; never prints or exports its secrets.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+from urllib.parse import quote
+import requests
+import websocket
+
+ROOT = Path(__file__).resolve().parent.parent
+ENV = {}
+for line in (ROOT/'.env').read_text().splitlines():
+    if '=' in line and not line.strip().startswith('#'):
+        key, value = line.split('=', 1)
+        ENV[key] = json.loads(value) if value.startswith('"') else value.strip()
+prefix = ENV['OPENCLOUD_TEST_PATH']
+assert prefix.startswith('/OpenCloud-Sync-Development-Test')
+run = 'obsidian-' + str(int(time.time()*1000))
+VAULT = ROOT/'test-vault'/run/'OpenCloud-Sync-Test'
+PROFILE = ROOT/'test-profile'/run
+PRIVATE = ROOT/'.private'
+for directory in [VAULT, PROFILE, PRIVATE, ROOT/'artifacts', ROOT/'docs/images']:
+    directory.mkdir(parents=True, exist_ok=True)
+PRIVATE.chmod(0o700)
+plugin = VAULT/'.obsidian/plugins/opencloud-sync'
+plugin.mkdir(parents=True, exist_ok=True)
+for name in ['main.js', 'manifest.json', 'styles.css']:
+    shutil.copyfile(ROOT/name, plugin/name)
+config = {'enabled': False, 'url': ENV['OPENCLOUD_URL'], 'spaceId': ENV['OPENCLOUD_SPACE_ID'],
+          'username': ENV['OPENCLOUD_USERNAME'], 'secretName': 'opencloud-sync-development-test',
+          'remotePath': prefix+'/'+run, 'pollSeconds': 2, 'debounceMs': 600, 'concurrency': 4}
+(plugin/'data.json').write_text(json.dumps(config))
+(VAULT/'.obsidian/community-plugins.json').write_text('["opencloud-sync"]')
+(PROFILE/'obsidian.json').write_text(json.dumps({'vaults': {'2468ace013579bdf': {'path': str(VAULT), 'ts': int(time.time()*1000), 'open': True}}}))
+SESSION = requests.Session()
+SESSION.auth = (ENV['OPENCLOUD_USERNAME'], ENV['OPENCLOUD_PASSWORD'])
+SPACE = ENV['OPENCLOUD_URL'].rstrip('/')+'/remote.php/dav/spaces/'+quote(ENV['OPENCLOUD_SPACE_ID'], safe='')
+REMOTE = SPACE+prefix+'/'+run
+for path in [prefix, prefix+'/'+run]:
+    response = SESSION.request('MKCOL', SPACE+path, timeout=30)
+    assert response.status_code in (201, 405), response.status_code
+
+
+def remote(method, path, data=None):
+    assert '..' not in path.split('/')
+    return SESSION.request(method, REMOTE+'/'+quote(path, safe='/'), data=data, timeout=30)
+
+
+def page():
+    pages = requests.get('http://127.0.0.1:19223/json', timeout=2).json()
+    return next(p for p in pages if p.get('url', '').startswith('app://') and 'OpenCloud-Sync-Test' in p.get('title', ''))
+
+
+def evaluate(expression, timeout=120):
+    sock = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=timeout)
+    try:
+        expression = '(async()=>{if(app.vault.adapter.getBasePath()!=='+json.dumps(str(VAULT))+')throw Error("Wrong vault");return await ('+expression+')})()'
+        sock.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': expression, 'awaitPromise': True, 'returnByValue': True}}))
+        while True:
+            response = json.loads(sock.recv())
+            if response.get('id') == 1:
+                result = response['result']
+                if result.get('exceptionDetails'):
+                    # Exception descriptions never contain request headers or credentials.
+                    raise RuntimeError(result['exceptionDetails'].get('exception', {}).get('description', 'JS error'))
+                return result.get('result', {}).get('value')
+    finally:
+        sock.close()
+
+
+def wait_for(fn, seconds=40):
+    deadline = time.monotonic()+seconds
+    while time.monotonic() < deadline:
+        if fn():
+            return
+        time.sleep(.15)
+    status = evaluate('({progress:app.plugins.plugins["opencloud-sync"].progress,conflicts:app.plugins.plugins["opencloud-sync"].engine?.state.conflicts})')
+    raise AssertionError('Timeout waiting for propagation: '+json.dumps(status))
+
+
+def screenshot(name, width=None):
+    sock = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=15)
+    try:
+        if width:
+            sock.send(json.dumps({'id': 2, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {'width': width, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}}))
+            while json.loads(sock.recv()).get('id') != 2:
+                pass
+        sock.send(json.dumps({'id': 3, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
+        while True:
+            result = json.loads(sock.recv())
+            if result.get('id') == 3:
+                (ROOT/'docs/images'/name).write_bytes(base64.b64decode(result['result']['data']))
+                break
+    finally:
+        sock.close()
+
+
+results = []
+def record(name, elapsed=None, **values):
+    result = {'name': name, **values}
+    if elapsed is not None:
+        result['elapsedMs'] = round(elapsed*1000)
+    results.append(result)
+    print(json.dumps(result), flush=True)
+    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']}, indent=2)+'\n')
+
+
+log = (PRIVATE/'obsidian.log').open('a')
+application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen(['obsidian', '--user-data-dir='+str(PROFILE), '--remote-debugging-port=19223', '--remote-debugging-address=127.0.0.1'], stdout=log, stderr=log)
+deadline = time.monotonic()+90
+while True:
+    try:
+        if evaluate('!!app.plugins.plugins["opencloud-sync"]'):
+            break
+    except (requests.RequestException, StopIteration, websocket.WebSocketException):
+        pass
+    if time.monotonic()>deadline:
+        raise RuntimeError('Obsidian test instance did not start.')
+    time.sleep(.3)
+secret_expression = 'app.secretStorage.setSecret("opencloud-sync-development-test",'+json.dumps(ENV['OPENCLOUD_PASSWORD'])+')'
+evaluate(secret_expression)
+evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,...'+json.dumps(config)+',enabled:true});await p.openStatus();return p.progress;})()')
+assert evaluate('app.plugins.plugins["opencloud-sync"].progress.phase') != 'error'
+record('startup', plugin_loaded=True)
+
+# Observe traffic without recording headers, URLs, or file contents.
+evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__ocsCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__ocsCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
+
+start=time.monotonic()
+evaluate('(async()=>{await app.vault.create("local-note.md","# Local note\\nFirst version.\\n");return true;})()')
+wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nFirst version.\n')
+record('automatic_new_md_upload',time.monotonic()-start)
+start=time.monotonic()
+evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"# Local note\\nEdited in Obsidian.\\n");return true;})()')
+wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nEdited in Obsidian.\n')
+record('automatic_md_edit_upload',time.monotonic()-start)
+
+start=time.monotonic()
+assert remote('PUT','local-note.md',b'# Local note\nEdited on NAS.\n').status_code in (201,204)
+wait_for(lambda: (VAULT/'local-note.md').read_bytes()==b'# Local note\nEdited on NAS.\n')
+record('automatic_md_edit_download',time.monotonic()-start)
+
+start=time.monotonic()
+evaluate('(async()=>{await app.vault.create("local-text.txt","Local TXT.\\n");return true;})()')
+wait_for(lambda: remote('GET','local-text.txt').content==b'Local TXT.\n')
+record('automatic_txt_upload',time.monotonic()-start)
+start=time.monotonic()
+assert remote('PUT','remote-text.txt',b'NAS TXT.\n').status_code in (201,204)
+wait_for(lambda: (VAULT/'remote-text.txt').exists() and (VAULT/'remote-text.txt').read_bytes()==b'NAS TXT.\n')
+record('automatic_txt_download',time.monotonic()-start)
+
+png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=')
+start=time.monotonic()
+evaluate('(async()=>{await app.vault.createBinary("pasted.png",Uint8Array.from(atob('+json.dumps(base64.b64encode(png).decode())+'),c=>c.charCodeAt(0)).buffer);await app.vault.create("image-note.md","# Image\\n![[pasted.png]]\\n");return true;})()')
+wait_for(lambda: remote('GET','pasted.png').content==png)
+record('automatic_embedded_image_upload',time.monotonic()-start)
+assert remote('PUT','nas-only.png',png).status_code in (201,204)
+assert remote('PUT','nas-only.pdf',b'ignored PDF').status_code in (201,204)
+assert remote('PUT','signal.txt',b'filter cycle completed').status_code in (201,204)
+wait_for(lambda: (VAULT/'signal.txt').exists())
+assert not (VAULT/'nas-only.png').exists()
+assert not (VAULT/'nas-only.pdf').exists()
+assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&/\\.(png|pdf)$/.test(c.path))')
+record('nas_images_and_other_files_not_downloaded',passed=True)
+
+# Establish a simultaneous edit before the 600 ms local debounce expires.
+wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"LOCAL CONFLICT\\n");return true;})()')
+assert remote('PUT','local-note.md',b'REMOTE CONFLICT\n').status_code in (201,204)
+wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]'))
+assert (VAULT/'local-note.md').read_bytes()==b'LOCAL CONFLICT\n'
+conflict=evaluate('app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]')
+assert (VAULT/conflict['copyPath']).read_bytes()==b'REMOTE CONFLICT\n'
+record('automatic_conflict_preserves_both_versions',passed=True)
+wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("local-note.md","local");return true;})()')
+wait_for(lambda: remote('GET','local-note.md').content==b'LOCAL CONFLICT\n')
+record('visual_conflict_resolution_engine',passed=True)
+
+wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+time.sleep(.2)
+screenshot('dashboard-desktop.png',1200)
+evaluate('(async()=>{app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();return true;})()')
+screenshot('dashboard-narrow-desktop.png',390)
+evaluate('(async()=>{app.workspace.leftSplit.expand();return true;})()')
+screenshot('dashboard-desktop.png',1200)
+record('dashboard_layout',desktop_width=1200,narrow_desktop_width=390)
+
+info=requests.get('http://127.0.0.1:19223/json/version').json()
+sock=websocket.create_connection(info['webSocketDebuggerUrl'],suppress_origin=True,timeout=5)
+sock.send(json.dumps({'id':1,'method':'Browser.close'}))
+try: sock.recv()
+except websocket.WebSocketException: pass
+sock.close()
+if application:
+    application.wait(timeout=20)
+log.close()
+print('PASS: real Obsidian automatic synchronization. Test instance closed; secrets remain only in local .env and the isolated keychain.',flush=True)

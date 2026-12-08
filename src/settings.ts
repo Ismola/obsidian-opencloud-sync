@@ -1,0 +1,44 @@
+import { App, PluginSettingTab, Setting, SecretComponent, Notice } from 'obsidian';
+import type OpenCloudSync from './main';
+import { DEFAULTS } from './types';
+import type { Mode, Settings } from './types';
+import { Rules } from './rules';
+
+export class SyncSettingsTab extends PluginSettingTab {
+  private draft:Settings;
+  constructor(app:App,private plugin:OpenCloudSync){super(app,plugin);this.draft=structuredClone(plugin.settings);}
+  display():void {this.draft=structuredClone(this.plugin.settings);this.render();}
+  private render():void {
+    const root=this.containerEl;root.empty();const draft=this.draft;
+    new Setting(root).setName('Automatic synchronization').setDesc('Runs while Obsidian is open. Start with a dedicated remote folder.').addToggle(c=>c.setValue(draft.enabled).onChange(v=>draft.enabled=v));
+    new Setting(root).setName('OpenCloud URL').setDesc('HTTPS server address, for example https://cloud.example.com.').addText(c=>c.setPlaceholder('https://cloud.example.com').setValue(draft.url).onChange(v=>draft.url=v.trim().replace(/\/+$/,'')));
+    new Setting(root).setName('Space ID').setDesc('The identifier after /remote.php/dav/spaces/ in your WebDAV address.').addText(c=>c.setValue(draft.spaceId).onChange(v=>{try{draft.spaceId=decodeURIComponent(v.trim());}catch{draft.spaceId=v.trim();}}));
+    new Setting(root).setName('Username').addText(c=>c.setValue(draft.username).onChange(v=>draft.username=v.trim()));
+    const secret=new Setting(root).setName('App token').setDesc('Select or create a secret in the Obsidian keychain. Only its name is saved in plugin settings.');
+    new SecretComponent(this.app,secret.controlEl).setValue(draft.secretName).onChange(v=>draft.secretName=v??'');
+    new Setting(root).setName('Remote folder').setDesc('An existing folder inside your Space. Its contents are filtered by the rules below.').addText(c=>c.setValue(draft.remotePath).onChange(v=>draft.remotePath=v.trim()));
+    new Setting(root).setName('Transfer progress').setDesc('Open the visual dashboard to see uploads, downloads, errors and conflicts.').addButton(c=>c.setButtonText('Open dashboard').onClick(()=>void this.plugin.openStatus()));
+    new Setting(root).setName('File rules').setHeading();
+    root.createEl('p',{text:'The first matching rule wins. Extensions are comma-separated; expressions match the relative file path. Unmatched files are excluded. Upload-only files are never downloaded.',cls:'setting-item-description'});
+    draft.rules.forEach((rule,index)=>{
+      const card=root.createDiv({cls:'ocs-rule'});
+      new Setting(card).setName(`Rule ${index+1}`).addText(c=>c.setPlaceholder('Rule name').setValue(rule.name).onChange(v=>rule.name=v)).addExtraButton(c=>c.setIcon('arrow-up').setTooltip('Move earlier').setDisabled(index===0).onClick(()=>{[draft.rules[index-1],draft.rules[index]]=[draft.rules[index]!,draft.rules[index-1]!];this.render();})).addExtraButton(c=>c.setIcon('trash-2').setTooltip('Remove rule').onClick(()=>{draft.rules.splice(index,1);this.render();}));
+      new Setting(card).setName('Match').addDropdown(c=>c.addOptions({extensions:'File extensions',regex:'Regular expression'}).setValue(rule.kind).onChange(v=>rule.kind=v as 'extensions'|'regex')).addText(c=>c.setPlaceholder('md,txt or \\.(md|txt)$').setValue(rule.pattern).onChange(v=>rule.pattern=v));
+      new Setting(card).setName('Direction').addDropdown(c=>c.addOptions({both:'Both ways',upload:'Upload only',download:'Download only',ignore:'Exclude'}).setValue(rule.mode).onChange(v=>rule.mode=v as Mode));
+      new Setting(card).setName('Only embedded files').setDesc('Upload only files embedded in a Markdown note, such as pasted images.').addToggle(c=>c.setValue(!!rule.embeddedOnly).onChange(v=>rule.embeddedOnly=v));
+    });
+    new Setting(root).addButton(c=>c.setButtonText('Add rule').onClick(()=>{draft.rules.push({name:'New rule',kind:'extensions',pattern:'',mode:'ignore'});this.render();})).addButton(c=>c.setButtonText('Restore default rules').onClick(()=>{draft.rules=structuredClone(DEFAULTS.rules);this.render();}));
+    let sample='';const preview=root.createEl('p',{cls:'ocs-muted',text:'Try a relative path to preview the matching rule.'});
+    new Setting(root).setName('Test a path').addText(c=>c.setPlaceholder('Notes/example.txt').onChange(v=>{
+      sample=v;try{const rules=new Rules(draft.rules);const rule=rules.rule(sample);preview.setText(rule?`${rule.name}: ${rule.mode}${rule.embeddedOnly?' (requires an embed for upload)':''}`:'Excluded');}catch(error){preview.setText((error as Error).message);}
+    }));
+    new Setting(root).setName('Performance').setHeading();
+    new Setting(root).setName('Remote check interval').setDesc('Seconds between checks. An unchanged tree uses one metadata request.').addText(c=>c.setValue(String(draft.pollSeconds)).onChange(v=>draft.pollSeconds=Number(v)));
+    new Setting(root).setName('Upload delay').setDesc('Milliseconds after editing before syncing; minimum 200.').addText(c=>c.setValue(String(draft.debounceMs)).onChange(v=>draft.debounceMs=Number(v)));
+    new Setting(root).setName('Concurrent transfers').setDesc('Between 1 and 8. Start with 4.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));
+    new Setting(root).setName('Propagate note deletions').setDesc('Off by default. Applies to two-way rules only. Remote removals use the Obsidian trash; local removals archive the remote file instead of destroying it.').addToggle(c=>c.setValue(draft.syncDeletions).onChange(v=>draft.syncDeletions=v));
+    new Setting(root).addButton(c=>c.setButtonText('Save and reconnect').setCta().onClick(async()=>{
+      try{await this.plugin.configure(draft);new Notice(this.plugin.progress.phase==='error'?this.plugin.progress.error:'OpenCloud Sync settings saved.');}catch(error){new Notice((error as Error).message);}
+    }));
+  }
+}

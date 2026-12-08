@@ -1,0 +1,54 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 2448
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 2245
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 3216
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 2107
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3066
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2977
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

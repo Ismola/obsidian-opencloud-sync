@@ -1,0 +1,66 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+OpenCloud synchronization safeguards
+
+Root root-before
+
+  PROPFIND https://cloud.example.com/test/ [207 Multi-Status, 1.57 KB, 1617 ms]
+  Pass  Metadata returns 207
+  Pass  Root ETag exists
+
+Root write-nested-note
+
+  PUT https://cloud.example.com/test/nested/probe.md [201 Created, 1.16 KB, 457 ms]
+  Pass  Note saved
+
+Root root-after
+
+  PROPFIND https://cloud.example.com/test/ [207 Multi-Status, 1.57 KB, 295 ms]
+  Pass  Metadata returns 207
+  Pass  Ancestor ETag changed
+
+Root read-txt
+
+  GET https://cloud.example.com/test/remote.txt [200 OK, 1.37 KB, 299 ms]
+  Pass  TXT readable
+  Pass  TXT intact
+
+Root reject-stale-update
+
+  PUT https://cloud.example.com/test/nested/probe.md [412 Precondition Failed, 905 B, 298 ms]
+  Pass  Stale update refused
+
+Root reject-overwriting-move
+
+  MOVE https://cloud.example.com/test/stage.md [412 Precondition Failed, 905 B, 399 ms]
+  Pass  Atomic create refuses existing target
+
+Root verify-preserved-note
+
+  GET https://cloud.example.com/test/nested/probe.md [200 OK, 1.41 KB, 490 ms]
+  Pass  Original note readable
+  Pass  Rejected writes preserved note
+
+---------------------------------------------------------------------------
+|                         |              executed |                failed |
+--------------------------+-----------------------+------------------------
+|              iterations |                     1 |                     0 |
+--------------------------+-----------------------+------------------------
+|                requests |                     7 |                     0 |
+--------------------------+-----------------------+------------------------
+|            test-scripts |                     7 |                     0 |
+--------------------------+-----------------------+------------------------
+|      prerequest-scripts |                     0 |                     0 |
+--------------------------+-----------------------+------------------------
+|              assertions |                    11 |                     0 |
+---------------------------------------------------------------------------
+| total run duration: 4 s                                                 |
+---------------------------------------------------------------------------
+| total data received: 940 B (approx)                                     |
+---------------------------------------------------------------------------
+| average response time: 551 ms [min: 295 ms, max: 1617 ms, s.d.: 441 ms] |
+---------------------------------------------------------------------------

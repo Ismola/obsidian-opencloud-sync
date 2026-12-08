@@ -1,0 +1,20 @@
+{
+  "$kind": "http-request",
+  "order": 2000,
+  "method": "PUT",
+  "url": "{{test_url}}/nested/probe.md",
+  "headers": {
+    "Content-Type": "text/markdown"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Note saved',()=>pm.expect([201,204]).to.include(pm.response.code));"
+    }
+  ],
+  "body": {
+    "type": "text",
+    "content": "# Contract probe\n{{nonce}}\n"
+  }
+}

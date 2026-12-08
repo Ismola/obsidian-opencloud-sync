@@ -1,0 +1,20 @@
+{
+  "$kind": "http-request",
+  "order": 5000,
+  "method": "PUT",
+  "url": "{{test_url}}/nested/probe.md",
+  "headers": {
+    "If-Match": "\"invalid-test-etag\""
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Stale update refused',()=>pm.response.to.have.status(412));"
+    }
+  ],
+  "body": {
+    "type": "text",
+    "content": "must never overwrite"
+  }
+}

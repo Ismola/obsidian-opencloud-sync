@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+node_modules/
+main.js
+dist/
+test-vault/
+test-profile/
+.private/
+artifacts/private/
+*.log
+__pycache__/
+.DS_Store
+.test-output.txt
+postman/skills/
+.postman/skills.json

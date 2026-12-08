@@ -1,0 +1,47 @@
+# OpenCloud Sync
+
+This repository is an Obsidian-only community plugin. Runtime code must work on
+desktop, Android and iOS using Obsidian APIs and browser APIs. Never import Node,
+Electron, filesystem or operating-system modules into the plugin bundle.
+
+## Scope and performance
+
+- Default policy: Markdown and TXT synchronize both ways; note-embedded local
+  images upload only. Remote images must never be downloaded automatically.
+- Keep a persistent directory ETag cache. An unchanged remote tree takes one
+  Depth: 0 PROPFIND, not a recursive listing. Reconcile local changes from vault
+  events and a startup stat comparison. Do not hash every note on every poll.
+- Treat regex rules as ordered, validated policies. Excluded files must never
+  be interpreted as deletions. Never traverse outside the configured remote root.
+- Keep progress, request counts, transfers, conflicts and last successful sync
+  visible in the status view. Do not put credentials or file contents in logs.
+
+## Data integrity
+
+- Preserve both versions on conflicting edits. Check local content again before
+  applying downloads. Do not advance the synchronization baseline after errors.
+- An incomplete listing, network error or invalid response must never imply
+  deletion. Deletion propagation is opt-in and guarded.
+- Test new files, offline edits, restarts, conflicts, ignored images, TXT,
+  malformed listings, cache recovery and large unchanged trees.
+- Credentials belong only in the ignored local `.env` and the Obsidian keychain.
+  `.env.example` must contain fake values only. Scan staged and release files
+  for local credentials before every public push or release.
+
+## Commands and publication
+
+- `npm ci`, `npm run check`, `npm test`, `npm run build`.
+- `npm run test:live` uses a dedicated remote folder, reads ignored `.env`, and
+  must never change a real vault or any remote path outside that test folder.
+- Record observed performance with the fixture size, platform and limitations.
+- Release tags must exactly match `manifest.json` versions (no `v` prefix).
+- Attach `main.js`, `manifest.json`, `styles.css` to each GitHub release.
+- Do not claim Android/iOS hardware testing without actually running on them.
+- Community-directory submission is separate from publishing a GitHub release.
+
+## Saved WebDAV checks
+
+Use `node scripts/api-checks.mjs` to rerun the saved Postman collection. Keep
+credentials in ignored `.env`, disable cloud event reporting, and never publish
+raw credential-bearing request captures. These are client contract checks; this
+repository does not expose or deploy an HTTP service.

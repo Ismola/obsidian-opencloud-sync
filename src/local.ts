@@ -1,0 +1,66 @@
+import { App, TFile, normalizePath } from 'obsidian';
+import type { LocalEntry, LocalVault } from './types';
+import { CONFLICT_DIR, reserved, safePath } from './rules';
+import { arrayBuffer, bytesEqual } from './util';
+
+export class ObsidianVault implements LocalVault {
+  readonly applying=new Set<string>();
+  private noteImages=new Map<string,Set<string>>();private references=new Map<string,number>();
+  constructor(private app:App,private changed:(path:string)=>void) {}
+  get excludedPrefixes():string[]{return [this.app.vault.configDir];}
+  initializeEmbeds():void {for(const file of this.app.vault.getMarkdownFiles())this.refreshEmbeds(file);}
+  refreshEmbeds(file:TFile):void {
+    const previous=this.noteImages.get(file.path)??new Set<string>();
+    const next=new Set<string>();
+    for(const embed of this.app.metadataCache.getFileCache(file)?.embeds??[]) {
+      const dest=this.app.metadataCache.getFirstLinkpathDest(embed.link,file.path);if(dest)next.add(dest.path);
+    }
+    for(const path of previous)if(!next.has(path)) {const count=(this.references.get(path)??1)-1;if(count)this.references.set(path,count);else this.references.delete(path);}
+    for(const path of next)if(!previous.has(path)) {this.references.set(path,(this.references.get(path)??0)+1);this.changed(path);}
+    this.noteImages.set(file.path,next);
+  }
+  forgetNote(path:string):void {
+    for(const image of this.noteImages.get(path)??[]) {const count=(this.references.get(image)??1)-1;if(count)this.references.set(image,count);else this.references.delete(image);}
+    this.noteImages.delete(path);
+  }
+  embedded(path:string):boolean{return (this.references.get(path)??0)>0;}
+  private allowed(path:string):boolean {return !reserved(path)&&path!==this.app.vault.configDir&&!path.startsWith(this.app.vault.configDir+'/');}
+  list():LocalEntry[] {return this.app.vault.getFiles().filter(file=>this.allowed(file.path)).map(file=>({path:file.path,mtime:file.stat.mtime,size:file.stat.size,embedded:this.embedded(file.path)}));}
+  async stat(path:string):Promise<LocalEntry|null> {
+    safePath(path);const info=await this.app.vault.adapter.stat(path);
+    return info?.type==='file'?{path,mtime:info.mtime,size:info.size,embedded:this.embedded(path)}:null;
+  }
+  async read(path:string):Promise<Uint8Array>{safePath(path);return new Uint8Array(await this.app.vault.adapter.readBinary(path));}
+  private async directories(path:string):Promise<void> {
+    const parts=path.split('/').slice(0,-1);let current='';
+    for(const part of parts) {current=current?current+'/'+part:part;if(!await this.app.vault.adapter.exists(current)){try{await this.app.vault.createFolder(current);}catch(error){if(!await this.app.vault.adapter.exists(current))throw error;}}}
+  }
+  async write(path:string,data:Uint8Array,expected?:Uint8Array|null):Promise<void> {
+    safePath(path);await this.directories(path);this.applying.add(path);
+    try {
+      const existing=this.app.vault.getAbstractFileByPath(path);
+      if(existing&&!(existing instanceof TFile))throw new Error('A folder occupies the note path.');
+      if(expected===null&&existing)throw new Error('A local file appeared during download; retrying.');
+      if(existing instanceof TFile) {
+        if(/\.(md|txt)$/i.test(path)) {
+          const text=new TextDecoder('utf-8',{fatal:true}).decode(data);
+          await this.app.vault.process(existing,current=>{
+            if(expected&&!bytesEqual(new TextEncoder().encode(current),expected))throw new Error('The note changed during download; retrying.');
+            return text;
+          });
+        } else {
+          const before=await this.read(path);
+          if(expected&&!bytesEqual(before,expected))throw new Error('The file changed during download; retrying.');
+          // Binary overrides retain a recoverable local copy.
+          const backup=CONFLICT_DIR+'/binary-backups/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'-'+existing.name;
+          await this.directories(backup);await this.app.vault.createBinary(backup,arrayBuffer(before));
+          await this.app.vault.modifyBinary(existing,arrayBuffer(data));
+        }
+      } else await this.app.vault.createBinary(normalizePath(path),arrayBuffer(data));
+    } finally {this.applying.delete(path);}
+  }
+  async trash(path:string):Promise<void> {
+    const file=this.app.vault.getAbstractFileByPath(path);
+    if(file instanceof TFile) {this.applying.add(path);try{await this.app.fileManager.trashFile(file);}finally{this.applying.delete(path);}}
+  }
+}

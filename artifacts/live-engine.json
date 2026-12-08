@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-08T16:48:17.301Z",
+  "platform": "Node 24, real OpenCloud NAS over HTTPS; in-memory local vault",
+  "noteCount": 1000,
+  "remoteImages": 100,
+  "seedMs": 144793,
+  "measurements": [
+    {
+      "name": "initial_pull",
+      "elapsedMs": 109507,
+      "requests": 1033,
+      "localReads": 0,
+      "uploads": 0,
+      "downloads": 1001
+    },
+    {
+      "name": "unchanged_1",
+      "elapsedMs": 404,
+      "requests": 1,
+      "localReads": 0,
+      "uploads": 0,
+      "downloads": 0
+    },
+    {
+      "name": "unchanged_2",
+      "elapsedMs": 307,
+      "requests": 1,
+      "localReads": 0,
+      "uploads": 0,
+      "downloads": 0
+    },
+    {
+      "name": "unchanged_3",
+      "elapsedMs": 308,
+      "requests": 1,
+      "localReads": 0,
+      "uploads": 0,
+      "downloads": 0
+    },
+    {
+      "name": "local_edit",
+      "elapsedMs": 717,
+      "requests": 2,
+      "localReads": 3,
+      "uploads": 1,
+      "downloads": 0
+    },
+    {
+      "name": "remote_edit",
+      "elapsedMs": 3382,
+      "requests": 5,
+      "localReads": 4,
+      "uploads": 0,
+      "downloads": 1
+    },
+    {
+      "name": "new_local_txt",
+      "elapsedMs": 1838,
+      "requests": 4,
+      "localReads": 3,
+      "uploads": 1,
+      "downloads": 0
+    },
+    {
+      "name": "embedded_image_upload",
+      "elapsedMs": 1854,
+      "requests": 4,
+      "localReads": 4,
+      "uploads": 1,
+      "downloads": 0
+    },
+    {
+      "name": "simultaneous_edits",
+      "elapsedMs": 1946,
+      "requests": 4,
+      "localReads": 2,
+      "uploads": 0,
+      "downloads": 0
+    },
+    {
+      "name": "warm_after_transfers",
+      "elapsedMs": 311,
+      "requests": 1,
+      "localReads": 0,
+      "uploads": 0,
+      "downloads": 0
+    },
+    {
+      "name": "restart",
+      "elapsedMs": 820,
+      "requests": 2,
+      "localReads": 0
+    }
+  ],
+  "checks": "MD/TXT both directions; automatic image download absent; embedded image upload; conflicts; persisted cache restart",
+  "limitations": [
+    "Desktop Obsidian UI and automatic scheduling are tested separately.",
+    "This does not constitute Android or iOS hardware testing."
+  ],
+  "passed": true
+}

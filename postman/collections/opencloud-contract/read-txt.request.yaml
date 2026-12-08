@@ -1,0 +1,14 @@
+{
+  "$kind": "http-request",
+  "order": 4000,
+  "method": "GET",
+  "url": "{{test_url}}/remote.txt",
+  "headers": {},
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('TXT readable',()=>pm.response.to.have.status(200));pm.test('TXT intact',()=>pm.expect(pm.response.text()).to.equal('TXT fixture\\n'));"
+    }
+  ]
+}

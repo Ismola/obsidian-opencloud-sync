@@ -1,0 +1,139 @@
+import { Plugin, TFile, TFolder, Notice, normalizePath, requestUrl } from 'obsidian';
+import type { Settings, State, Progress } from './types';
+import { DEFAULTS, idleProgress } from './types';
+import { SyncEngine } from './engine';
+import { ObsidianVault } from './local';
+import { SyncSettingsTab } from './settings';
+import { SyncStatusView, VIEW_TYPE } from './view';
+import { Rules } from './rules';
+
+export default class OpenCloudSync extends Plugin {
+  settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
+  progress:Progress=idleProgress();local!:ObsidianVault;
+  history:{at:number;phase:string;path:string}[]=[];
+  private status!:HTMLElement;private timer:number|undefined;private debounce:number|undefined;
+  private renderTimer:number|undefined;private lastEvent='';private stopping=false;
+  private saved:State|undefined;private writeQueue:Promise<void>=Promise.resolve();
+  private get statePath():string{return normalizePath((this.manifest.dir??this.app.vault.configDir+'/plugins/'+this.manifest.id)+'/state-v1.json');}
+  async onload():Promise<void> {
+    const savedSettings=await this.loadData() as Partial<Settings>|null;
+    this.settings={...structuredClone(DEFAULTS),...savedSettings};
+    this.status=this.addStatusBarItem();this.status.addClass('opencloud-sync-status');
+    this.status.setText('OpenCloud: paused');this.registerDomEvent(this.status,'click',()=>void this.openStatus());
+    this.registerView(VIEW_TYPE,leaf=>new SyncStatusView(leaf,this));
+    this.addRibbonIcon('cloud-upload','OpenCloud sync status',()=>void this.openStatus());
+    this.addCommand({id:'sync-now',name:'Sync now',callback:()=>void this.syncNow()});
+    this.addCommand({id:'show-status',name:'Show sync status',callback:()=>void this.openStatus()});
+    this.addCommand({id:'toggle-sync',name:'Pause or resume sync',callback:()=>void this.toggle()});
+    this.addSettingTab(new SyncSettingsTab(this.app,this));
+    this.local=new ObsidianVault(this.app,path=>this.changed(path));
+    this.registerEvent(this.app.vault.on('create',file=>{if(file instanceof TFile)this.changed(file.path);}));
+    this.registerEvent(this.app.vault.on('modify',file=>{if(file instanceof TFile)this.changed(file.path);}));
+    this.registerEvent(this.app.vault.on('delete',file=>{
+      this.local.forgetNote(file.path);
+      if(file instanceof TFile)this.changed(file.path);
+      else for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(file.path+'/'))this.changed(path);
+    }));
+    this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{
+      this.local.forgetNote(oldPath);this.changed(oldPath);
+      if(file instanceof TFile){this.changed(file.path);if(file.extension==='md')this.local.refreshEmbeds(file);}
+      else if(file instanceof TFolder){for(const child of this.app.vault.getFiles())if(child.path.startsWith(file.path+'/'))this.changed(child.path);for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(oldPath+'/'))this.changed(path);}
+    }));
+    this.registerEvent(this.app.metadataCache.on('changed',file=>{if(file.extension==='md')this.local.refreshEmbeds(file);}));
+    this.registerEvent(this.app.metadataCache.on('resolve',file=>{if(file.extension==='md')this.local.refreshEmbeds(file);}));
+    this.app.workspace.onLayoutReady(()=>{
+      this.local.initializeEmbeds();void this.start().catch(error=>this.showError(error));
+    });
+    this.registerDomEvent(document,'visibilitychange',()=>{if(!document.hidden)void this.syncNow();});
+    this.registerDomEvent(window,'online',()=>void this.syncNow());
+  }
+  private showError(error:unknown):void {
+    this.progress={...this.progress,phase:'error',error:error instanceof Error?error.message:'Synchronization failed.'};this.update(this.progress);
+  }
+  private async readState():Promise<State|undefined> {
+    try {
+      if(!await this.app.vault.adapter.exists(this.statePath))return undefined;
+      const state=JSON.parse(await this.app.vault.adapter.read(this.statePath)) as State;
+      if(state.version!==1||typeof state.target!=='string'||!state.baselines||!state.directories||!state.conflicts)throw new Error('Invalid state cache.');
+      return state;
+    } catch {
+      new Notice('OpenCloud Sync will rebuild its cache and preserve differing files as conflicts.');return undefined;
+    }
+  }
+  private persist(state:State):Promise<void> {
+    const snapshot=JSON.stringify(state);
+    const task=this.writeQueue.catch(()=>undefined).then(()=>this.app.vault.adapter.write(this.statePath,snapshot));
+    this.writeQueue=task;return task;
+  }
+  private async start():Promise<void> {
+    this.stopping=false;
+    if(!this.settings.enabled){this.update({...idleProgress(),phase:'paused'});return;}
+    const token=this.app.secretStorage.getSecret(this.settings.secretName);
+    if(!token)throw new Error('Select an OpenCloud app token from the Obsidian keychain.');
+    new Rules(this.settings.rules);
+    this.saved=await this.readState();
+    this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
+      const response=await requestUrl({...request,throw:false});
+      return {status:response.status,headers:response.headers,data:response.arrayBuffer};
+    },this.saved,state=>this.persist(state),progress=>this.update(progress));
+    this.armPoll();await this.syncNow();
+  }
+  private armPoll():void {
+    if(this.timer!==undefined)window.clearTimeout(this.timer);
+    if(this.stopping||!this.settings.enabled)return;
+    const delay=this.progress.phase==='error'?Math.max(10000,this.settings.pollSeconds*1000):this.settings.pollSeconds*1000;
+    this.timer=window.setTimeout(()=>{void this.syncNow().finally(()=>this.armPoll());},delay);
+  }
+  private changed(path:string):void {
+    if(this.local?.applying.has(path)||!this.engine||!this.settings.enabled)return;
+    this.engine.mark(path);
+    if(this.debounce!==undefined)window.clearTimeout(this.debounce);
+    this.debounce=window.setTimeout(()=>{void this.syncNow();},this.settings.debounceMs);
+  }
+  async syncNow():Promise<void> {
+    if(this.stopping||!this.settings.enabled||!this.engine)return;
+    try {await this.engine.sync();}catch(error){this.showError(error);}
+  }
+  private update(progress:Progress):void {
+    this.progress=progress;
+    const state=progress.phase==='error'?'error':progress.phase==='paused'?'paused':progress.phase==='idle'?(progress.conflicts?`${progress.conflicts} conflicts`:'up to date'):progress.phase;
+    this.status?.setText('OpenCloud: '+state);
+    const event=progress.phase+':'+progress.current;
+    if(progress.current&&event!==this.lastEvent) {
+      this.history.unshift({at:Date.now(),phase:progress.phase,path:progress.current});this.history=this.history.slice(0,30);this.lastEvent=event;
+    }
+    if(this.renderTimer===undefined)this.renderTimer=window.setTimeout(()=>{
+      this.renderTimer=undefined;
+      for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.render();
+    },120);
+  }
+  async configure(settings:Settings):Promise<void> {
+    new Rules(settings.rules);
+    settings.pollSeconds=Math.max(1,Math.min(300,Number(settings.pollSeconds)||3));
+    settings.debounceMs=Math.max(200,Math.min(5000,Number(settings.debounceMs)||600));
+    settings.concurrency=Math.max(1,Math.min(8,Number(settings.concurrency)||4));
+    await this.stop();this.settings=structuredClone(settings);await this.saveData(this.settings);this.engine=null;
+    await this.start().catch(error=>this.showError(error));
+  }
+  async toggle():Promise<void>{await this.configure({...this.settings,enabled:!this.settings.enabled});}
+  async openStatus():Promise<void> {
+    let leaf=this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
+    if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:VIEW_TYPE,active:true});}
+    await this.app.workspace.revealLeaf(leaf);
+  }
+  openSettings():void {
+    // Obsidian exposes the settings window internally; commands work without it.
+    const app=this.app as typeof this.app&{setting?:{open:()=>void;openTabById:(id:string)=>void}};
+    app.setting?.open();app.setting?.openTabById(this.manifest.id);
+  }
+  private async stop():Promise<void> {
+    this.stopping=true;
+    if(this.timer!==undefined)window.clearTimeout(this.timer);
+    if(this.debounce!==undefined)window.clearTimeout(this.debounce);
+    this.engine?.stop();await this.engine?.flush();await this.writeQueue.catch(()=>undefined);
+  }
+  onunload():void {
+    this.stopping=true;if(this.timer!==undefined)window.clearTimeout(this.timer);if(this.debounce!==undefined)window.clearTimeout(this.debounce);
+    if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);this.engine?.stop();
+  }
+}

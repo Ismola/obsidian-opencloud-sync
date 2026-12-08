@@ -1,0 +1,22 @@
+.opencloud-sync-status{cursor:pointer}
+.opencloud-sync-panel{padding:24px;max-width:1000px;margin:auto;container-type:inline-size}
+.ocs-header{display:flex;gap:16px;align-items:center;margin-bottom:24px}
+.ocs-header h2{margin:0}.ocs-header p{margin:4px 0 0}
+.ocs-logo{display:grid;place-items:center;background:var(--background-secondary);border-radius:16px;padding:18px;color:var(--interactive-accent)}
+.ocs-logo svg{width:30px;height:30px}
+.ocs-muted{color:var(--text-muted);font-size:var(--font-ui-small)}
+.ocs-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+.ocs-state{display:flex;gap:10px;align-items:center;padding:18px;border-radius:12px;background:var(--background-secondary)}
+.ocs-state-idle{color:var(--text-success)}.ocs-state-error,.ocs-error{color:var(--text-error)}
+.ocs-state-checking svg,.ocs-state-uploading svg,.ocs-state-downloading svg{animation:ocs-spin 2s linear infinite}
+@keyframes ocs-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ocs-state svg{animation:none}}
+.ocs-current{overflow-wrap:anywhere}.ocs-progress{width:100%;height:10px;margin-top:18px;accent-color:var(--interactive-accent)}
+.ocs-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:24px 0 12px}
+.ocs-metric{display:flex;flex-direction:column;gap:4px;padding:18px;border:1px solid var(--background-modifier-border);border-radius:12px}
+.ocs-metric strong{font-size:var(--font-ui-large);font-variant-numeric:tabular-nums}.ocs-metric span{color:var(--text-muted);font-size:var(--font-ui-small)}
+.ocs-policy-row,.ocs-activity{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--background-modifier-border);overflow-wrap:anywhere}
+.ocs-activity span:nth-child(2){flex:1}.ocs-conflict{padding:16px;border:1px solid var(--text-warning);border-radius:12px;margin:12px 0}.ocs-conflict button{margin:4px}
+.ocs-rule{border:1px solid var(--background-modifier-border);border-radius:12px;padding:0 14px;margin:14px 0}.ocs-rule .setting-item{flex-wrap:wrap;gap:10px}
+@media(max-width:600px){.opencloud-sync-panel{padding:16px}.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}}
+@container(max-width:480px){.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}}
