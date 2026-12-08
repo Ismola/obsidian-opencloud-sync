@@ -27,6 +27,11 @@ Open the [official community listing](https://community.obsidian.md/plugins/open
 select **Add to Obsidian**, then install and enable **OpenCloud Sync**.
 You can also find it under **Settings → Community plugins → Browse**.
 
+New entries can appear on the community website before they reach Obsidian's
+in-app catalog. The catalog is mirrored periodically and cached separately.
+If search or **Add to Obsidian** cannot find the plugin yet, use BRAT or the
+manual installation below while the catalog catches up.
+
 Alternatively, install with [BRAT](https://github.com/TfTHacker/obsidian42-brat),
 using `ismola/obsidian-opencloud-sync`, or manually:
 
