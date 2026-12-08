@@ -7,27 +7,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 2448
+      "elapsedMs": 2547
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2245
+      "elapsedMs": 2341
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 3216
+      "elapsedMs": 3181
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2107
+      "elapsedMs": 2246
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 3066
+      "elapsedMs": 3716
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2977
+      "elapsedMs": 2632
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -50,5 +50,7 @@
   "limitations": [
     "Android/iOS hardware not tested.",
     "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
-  ]
+  ],
+  "pluginVersion": "0.1.1",
+  "bundleSha256": "028787d1fb9629f1125d4df99835d1657d6675402dcb5b7af6324e422bd81405"
 }

@@ -57,18 +57,18 @@ Machine-readable results: [live-engine.json](../artifacts/live-engine.json).
 
 ## Automatic synchronization inside real Obsidian
 
-The compiled plugin was loaded into a separate Obsidian profile and test vault.
+The published **0.1.1** bundle was loaded into a separate Obsidian profile and test vault.
 The measurements include the edit debounce or remote polling delay and the
 observer's verification request. They are not just individual HTTP durations.
 
 | Automatic action | Observed end-to-end duration |
 | --- | ---: |
-| Create a Markdown note → NAS | 2.448 s |
-| Edit an existing Markdown note → NAS | 2.245 s |
-| Edit a Markdown note on NAS → Obsidian | 3.216 s |
-| Create a TXT file → NAS | 2.107 s |
-| Create a TXT file on NAS → Obsidian | 3.066 s |
-| Embed a local image in a note → NAS | 2.977 s |
+| Create a Markdown note → NAS | 2.547 s |
+| Edit an existing Markdown note → NAS | 2.341 s |
+| Edit a Markdown note on NAS → Obsidian | 3.181 s |
+| Create a TXT file → NAS | 2.246 s |
+| Create a TXT file on NAS → Obsidian | 3.716 s |
+| Embed a local image in a note → NAS | 2.632 s |
 
 Also verified in the running app:
 
