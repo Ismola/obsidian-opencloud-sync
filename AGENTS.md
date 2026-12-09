@@ -22,6 +22,8 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   applying downloads. Do not advance the synchronization baseline after errors.
 - An incomplete listing, network error or invalid response must never imply
   deletion. Deletion propagation is opt-in and guarded.
+- Bulk remote deletion limits are user-configurable and default to 0 (unlimited),
+  including upgrades. Changing this limit must preserve the synchronization cache.
 - Remote note deletion uses normal WebDAV DELETE; OpenCloud manages retention.
   Clean resolved conflict copies and empty generated folders, preserving pending
   conflicts, manual files and binary backups. Persist resolution before cleanup.

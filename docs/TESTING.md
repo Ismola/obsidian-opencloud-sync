@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **52 tests passed, 0 failed**. The suite covers:
+`npm test`: **58 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -22,6 +22,10 @@ was copied, modified, or benchmarked.
   interrupted resolutions, legacy cleanup and preserving unknown/manual files.
 - Remote deletions immediately after upload, including incomplete discovery
   followed by a restart, and images absent from the local vault.
+- Unlimited bulk deletions by default and when upgrading, optional absolute
+  limits, inclusive boundaries, raising/disabling limits and resuming a saved
+  deletion queue without resetting the baseline. Limits do not block sync when
+  deletion propagation is disabled.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -122,7 +126,7 @@ with no MOVE and no `.opencloud-sync/trash` copy. A subsequent deletion on the
 NAS propagated to Obsidian's configured trash, including for a newly uploaded
 TXT. The dashboard was captured at desktop and narrow desktop widths.
 
-Results and end-to-end timings: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+Results and end-to-end timings: [obsidian-desktop-0.1.3.json](../artifacts/obsidian-desktop-0.1.3.json).
 The report records the tested bundle's SHA-256 for comparison with the release.
 Current screenshots: [desktop](images/dashboard-desktop.png),
 [narrow desktop](images/dashboard-narrow-desktop.png).
@@ -131,6 +135,24 @@ The tested OpenCloud server ignores `If-Match` on DELETE. The client checks the
 latest ETag immediately before deleting and does not blindly retry DELETE after
 an error, but cannot make deletion atomic against every concurrent server edit.
 OpenCloud controls native trash and retention; the plugin does not purge it.
+
+## Live 0.1.4 configurable bulk deletion regression
+
+The release bundle was loaded in a fresh isolated Obsidian desktop profile
+against a new NAS test folder. Existing saved settings without the new field
+loaded with a remote deletion limit of 0. After synchronizing 12 TXT fixtures,
+the test selected a limit of 5 and removed all 12 from the NAS while the plugin
+was stopped. Reconnecting showed the configured limit and retained all local
+notes. Negative, fractional and non-finite limits were rejected without changing
+the active engine or saved limit.
+
+The actual **Remote deletion limit** settings control was changed to **0**, then
+**Save and reconnect** was clicked. The saved value persisted as 0 and all 12
+pending deletions completed. A subsequent Markdown creation uploaded normally.
+The same run also covered regular MD/TXT transfers, image filtering, conflict
+copy/folder cleanup and normal WebDAV DELETE in both directions.
+
+Results, timings and bundle SHA-256: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
 
 ## Saved WebDAV contract checks
 

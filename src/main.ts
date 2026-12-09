@@ -112,6 +112,9 @@ export default class OpenCloudSync extends Plugin {
   }
   async configure(settings:Settings):Promise<void> {
     new Rules(settings.rules);
+    const limit=Number(settings.remoteDeletionLimit??0);
+    if(!Number.isSafeInteger(limit)||limit<0)throw new Error('Remote deletion limit must be a whole number of 0 or more. Use 0 for unlimited.');
+    settings.remoteDeletionLimit=limit;
     settings.pollSeconds=Math.max(1,Math.min(300,Number(settings.pollSeconds)||3));
     settings.debounceMs=Math.max(200,Math.min(5000,Number(settings.debounceMs)||600));
     settings.concurrency=Math.max(1,Math.min(8,Number(settings.concurrency)||4));

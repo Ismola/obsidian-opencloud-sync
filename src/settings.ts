@@ -37,6 +37,10 @@ export class SyncSettingsTab extends PluginSettingTab {
     new Setting(root).setName('Upload delay').setDesc('Milliseconds after editing before syncing; minimum 200.').addText(c=>c.setValue(String(draft.debounceMs)).onChange(v=>draft.debounceMs=Number(v)));
     new Setting(root).setName('Concurrent transfers').setDesc('Between 1 and 8. Start with 4.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));
     new Setting(root).setName('Propagate note deletions').setDesc('Off by default. Applies to two-way rules only. Deleting a local note sends a normal WebDAV DELETE to the NAS; OpenCloud manages its trash and retention. Remote removals use the Obsidian trash.').addToggle(c=>c.setValue(draft.syncDeletions).onChange(v=>draft.syncDeletions=v));
+    new Setting(root).setName('Remote deletion limit').setDesc('Maximum missing NAS notes per sync before pausing synchronization. 0 = unlimited (default). Applies only when Propagate note deletions is enabled.').addText(c=>{
+      c.inputEl.type='number';c.inputEl.min='0';c.inputEl.step='1';
+      c.setValue(String(draft.remoteDeletionLimit??0)).onChange(v=>draft.remoteDeletionLimit=Number(v));
+    });
     new Setting(root).addButton(c=>c.setButtonText('Save and reconnect').setCta().onClick(async()=>{
       try{await this.plugin.configure(draft);new Notice(this.plugin.progress.phase==='error'?this.plugin.progress.error:'OpenCloud Sync settings saved.');}catch(error){new Notice((error as Error).message);}
     }));

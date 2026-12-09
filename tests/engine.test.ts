@@ -120,6 +120,51 @@ test('opt-in local deletion sends normal DELETE, remote deletion uses local tras
   assert.equal(remote.calls.some(c=>c.method==='MOVE'&&c.path==='a.md'),false);
   assert.equal([...remote.files.keys()].some(k=>k.startsWith('.opencloud-sync/trash/')),false);
 });
+test('bulk remote deletions are unlimited by default, even when all 100 notes disappear',async()=>{
+  const config=settings();config.syncDeletions=true;assert.equal(config.remoteDeletionLimit,0);
+  const {engine,remote,local}=fixture(undefined,config);
+  for(let i=0;i<100;i++)remote.set(`note-${i}.md`,'note');await success(engine);
+  for(let i=0;i<100;i++)remote.remove(`note-${i}.md`);
+  local.set('new.txt','keep uploading');engine.mark('new.txt');await success(engine);
+  assert.equal(local.list().length,1);assert.equal(new TextDecoder().decode(remote.files.get('new.txt')),'keep uploading');
+});
+test('an optional remote deletion limit preserves notes until raised or disabled',async()=>{
+  const config=settings();config.syncDeletions=true;config.remoteDeletionLimit=3;
+  const {engine,remote,local}=fixture(undefined,config);
+  for(let i=0;i<4;i++)remote.set(`note-${i}.txt`,'note');await success(engine);
+  for(let i=0;i<4;i++)remote.remove(`note-${i}.txt`);await engine.sync();
+  assert.equal(engine.progress.phase,'error');assert.match(engine.progress.error,/4 remote notes.*limit \(3\).*0 \(unlimited\)/);
+  assert.equal(local.list().length,4);
+  const saved=structuredClone(engine.state);const next={...config,remoteDeletionLimit:0};
+  assert.equal(targetKey(next),targetKey(config));
+  const resumed=fixture(saved,next,remote,local);await success(resumed.engine);assert.equal(local.list().length,0);
+});
+test('the configured remote deletion limit allows exactly the specified count',async()=>{
+  const config=settings();config.syncDeletions=true;config.remoteDeletionLimit=3;
+  const {engine,remote,local}=fixture(undefined,config);
+  for(let i=0;i<3;i++)remote.set(`note-${i}.md`,'note');await success(engine);
+  for(let i=0;i<3;i++)remote.remove(`note-${i}.md`);await success(engine);assert.equal(local.list().length,0);
+});
+test('raising a remote deletion limit retries the retained deletion queue',async()=>{
+  const config=settings();config.syncDeletions=true;config.remoteDeletionLimit=1;
+  const {engine,remote,local}=fixture(undefined,config);
+  remote.set('a.md','a');remote.set('b.md','b');await success(engine);
+  remote.remove('a.md');remote.remove('b.md');await engine.sync();assert.equal(engine.progress.phase,'error');
+  config.remoteDeletionLimit=2;await success(engine);assert.equal(local.list().length,0);
+});
+test('remote deletion limits do not block synchronization when deletion propagation is off',async()=>{
+  const config=settings();config.remoteDeletionLimit=1;const {engine,remote,local}=fixture(undefined,config);
+  for(let i=0;i<12;i++)remote.set(`note-${i}.md`,'note');await success(engine);
+  for(let i=0;i<12;i++)remote.remove(`note-${i}.md`);
+  local.set('new.txt','upload');engine.mark('new.txt');await success(engine);
+  assert.equal(local.list().length,13);assert.ok(remote.files.has('new.txt'));
+});
+test('settings from an older version without a deletion limit remain unlimited',async()=>{
+  const config=settings();config.syncDeletions=true;delete (config as Partial<Settings>).remoteDeletionLimit;
+  const {engine,remote,local}=fixture(undefined,config);
+  for(let i=0;i<12;i++)remote.set(`note-${i}.md`,'note');await success(engine);
+  for(let i=0;i<12;i++)remote.remove(`note-${i}.md`);await success(engine);assert.equal(local.list().length,0);
+});
 test('permission errors leave local notes and the previous tree intact',async()=>{
   const {engine,local,remote}=fixture();remote.set('a/note.md','a');await success(engine);const cache=JSON.stringify(engine.state.directories);
   remote.set('a/note.md','changed');remote.failPath='a';await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(local.text('a/note.md'),'a');assert.equal(JSON.stringify(engine.state.directories),cache);

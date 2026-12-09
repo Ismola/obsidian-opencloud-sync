@@ -1,6 +1,6 @@
 {
   "name": "obsidian-opencloud-sync",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "An Obsidian plugin for efficient, selective synchronization with OpenCloud.",
   "type": "module",

@@ -3,11 +3,11 @@ export interface Rule { name: string; kind: 'extensions' | 'regex'; pattern: str
 export interface Settings {
   enabled: boolean; url: string; spaceId: string; username: string; secretName: string;
   remotePath: string; pollSeconds: number; debounceMs: number; concurrency: number;
-  syncDeletions: boolean; rules: Rule[];
+  syncDeletions: boolean; remoteDeletionLimit: number; rules: Rule[];
 }
 export const DEFAULTS: Settings = {
   enabled: false, url: '', spaceId: '', username: '', secretName: '', remotePath: '/Obsidian',
-  pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false,
+  pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false, remoteDeletionLimit: 0,
   rules: [
     {name: 'Notes', kind: 'extensions', pattern: 'md,txt', mode: 'both'},
     {name: 'Embedded images', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif', mode: 'upload', embeddedOnly: true}

@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.3",
-  "bundleSha256": "62cea156caab3b99d2487099545f675ef7879908725e1a31067e17fbc1a12a39",
+  "pluginVersion": "0.1.4",
+  "bundleSha256": "a0e9d334d113efd12bb3f262a5a116e90b00f06c000d988f107d87fe2d4e2323",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 6369
+      "elapsedMs": 7944
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2156
+      "elapsedMs": 2052
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 861
+      "elapsedMs": 2969
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2107
+      "elapsedMs": 3380
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 862
+      "elapsedMs": 1864
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2518
+      "elapsedMs": 2946
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -51,10 +51,29 @@
       "name": "obsidian_deletion_sends_normal_webdav_delete",
       "plugin_trash_copy": false,
       "opencloud_manages_retention": true,
-      "elapsedMs": 2364
+      "elapsedMs": 3580
     },
     {
       "name": "nas_deletion_propagates_to_obsidian_trash",
+      "passed": true
+    },
+    {
+      "name": "configured_bulk_deletion_limit_preserves_notes",
+      "passed": true,
+      "missing_notes": 12,
+      "limit": 5
+    },
+    {
+      "name": "invalid_bulk_deletion_limits_rejected",
+      "passed": true
+    },
+    {
+      "name": "settings_ui_disables_limit_and_resumes_all_pending_deletions",
+      "passed": true,
+      "deleted_notes": 12
+    },
+    {
+      "name": "automatic_upload_continues_after_bulk_deletions",
       "passed": true
     },
     {

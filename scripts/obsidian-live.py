@@ -236,6 +236,42 @@ if os.environ.get('OCS_DELETE_FIXTURE'):
     wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
     record('nas_deletion_propagates_to_obsidian_trash',passed=True)
 
+if os.environ.get('OCS_BULK_DELETE_FIXTURE'):
+    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit')==0
+    paths=['bulk-note-'+str(i)+'.txt' for i in range(12)]
+    def put_bulk(path):
+        assert remote('PUT',path,b'Bulk deletion fixture\n').status_code in (201,204)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(put_bulk,paths))
+    wait_for(lambda: all((VAULT/path).exists() for path in paths))
+    # Suspend the test plugin so the next scan sees the entire deletion batch.
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false,syncDeletions:true,remoteDeletionLimit:5});return true;})()')
+    def delete_bulk(path):
+        assert remote('DELETE',path).status_code==204
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(delete_bulk,paths))
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="error"'))
+    assert 'Remote deletion limit (5)' in evaluate('app.plugins.plugins["opencloud-sync"].progress.error')
+    assert all((VAULT/path).exists() for path in paths)
+    record('configured_bulk_deletion_limit_preserves_notes',passed=True,missing_notes=12,limit=5)
+    # Reject invalid settings without replacing the running engine.
+    assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];const engine=p.engine;for(const limit of [-1,1.5,Infinity,NaN]){try{await p.configure({...p.settings,remoteDeletionLimit:limit});return false;}catch{if(p.engine!==engine||p.settings.remoteDeletionLimit!==5)return false;}}return true;})()''')
+    record('invalid_bulk_deletion_limits_rejected',passed=True)
+    evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+    # Change the actual settings control and save through its button.
+    wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="Remote deletion limit")'))
+    evaluate('''(()=>{const rows=[...app.setting.activeTab.containerEl.querySelectorAll('.setting-item')];const row=rows.find(r=>r.querySelector('.setting-item-name')?.textContent==='Remote deletion limit');if(!row)throw Error('Missing deletion limit setting');const input=row.querySelector('input');if(input.value!=='5')throw Error('Unexpected deletion limit');input.value='0';input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));const save=rows.flatMap(r=>[...r.querySelectorAll('button')]).find(b=>b.textContent==='Save and reconnect');if(!save)throw Error('Missing save button');save.click();return true;})()''')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit===0'))
+    wait_for(lambda: all(not (VAULT/path).exists() for path in paths))
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+    assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).remoteDeletionLimit;})()')==0
+    record('settings_ui_disables_limit_and_resumes_all_pending_deletions',passed=True,deleted_notes=12)
+    evaluate('(()=>{app.setting.close();return true;})()')
+    evaluate('(async()=>{await app.vault.create("after-bulk.md","Still synchronizing\\n");return true;})()')
+    wait_for(lambda: remote('GET','after-bulk.md').content==b'Still synchronizing\n')
+    record('automatic_upload_continues_after_bulk_deletions',passed=True)
+
 wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
 time.sleep(.2)

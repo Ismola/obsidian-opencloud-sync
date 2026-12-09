@@ -74,9 +74,12 @@ export class SyncEngine {
         const jobs=[...this.dirty.entries()];this.progress.total+=jobs.length;
         needsSave ||= jobs.length>0;
         // Only complete discovery can authorize any deletion, including local
-        // removals. The mass-deletion guard runs before those jobs are scheduled.
-        const disappeared=jobs.filter(([path])=>this.rules.mode(path)==='both'&&this.state.baselines[path]&&!this.tree.files.has(path));
-        if(complete&&this.settings.syncDeletions&&disappeared.length>=10&&disappeared.length>Object.keys(this.state.baselines).length/4)throw new Error('Many remote notes disappeared. Deletions are paused; review the server and disable deletion propagation.');
+        // removals. The optional limit runs before scheduling any of those jobs.
+        const limit=this.settings.remoteDeletionLimit??0;
+        if(complete&&this.settings.syncDeletions&&limit>0) {
+          const disappeared=jobs.filter(([path])=>this.rules.mode(path)==='both'&&this.state.baselines[path]&&!this.tree.files.has(path)).length;
+          if(disappeared>limit)throw new Error(`${disappeared} remote notes disappeared, exceeding the Remote deletion limit (${limit}). Raise the limit or set it to 0 (unlimited) in settings, then Save and reconnect.`);
+        }
         await parallel(jobs,this.settings.concurrency,async([path,revision])=>{
           if(this.disposed)throw new SyncStoppedError();
           try {

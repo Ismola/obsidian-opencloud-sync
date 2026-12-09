@@ -105,8 +105,15 @@ two-way rules. Local note deletions send a normal WebDAV `DELETE`; OpenCloud
 manages its own trash and retention. The plugin creates no new custom remote
 trash copies and does not purge OpenCloud's trash. Archives made by earlier
 versions are left intact. Remote note deletions use Obsidian's configured trash.
-Large remote deletion batches are paused for
-review. Renames are reconciled as a new path plus an old-path deletion when
+**Remote deletion limit** defaults to **0 (unlimited)**, including when upgrading
+from older versions: large batches no longer pause synchronization by default.
+Set a positive whole number to pause before applying a batch with more missing
+NAS notes than that number. For example, `100` allows up to 100 missing notes
+per sync; 101 pauses synchronization. Raise the limit or restore `0`, then
+**Save and reconnect** to process pending deletions using the existing cache.
+The limit applies only while **Propagate note deletions** is enabled and only
+after complete discovery. Incomplete or failed listings never authorize deletion.
+Renames are reconciled as a new path plus an old-path deletion when
 deletions are enabled, so a rename can temporarily leave both names present.
 
 The plugin does not provide end-to-end encryption or automatic trash retention.
