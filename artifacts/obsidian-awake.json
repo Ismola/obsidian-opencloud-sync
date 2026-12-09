@@ -1,0 +1,56 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.9",
+  "bundleSha256": "473b2c9f4344a308475d80246e075fbb6d5a22de8983e4bb57cfabee335be27c",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "screen_awake_native_desktop_api_observation",
+      "supported": true,
+      "status": "off",
+      "focused": false,
+      "visibility": "visible"
+    },
+    {
+      "name": "screen_awake_released_on_note_tab_without_new_lock_requests",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_retry_button_only_visible_when_needed_and_restores_lock",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_dashboard_switch_persists_without_restarting_sync",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_global_settings_switch_restores_the_lock",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_released_on_dashboard_close_and_reacquired_on_reopen",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_released_in_background_and_restored_on_return",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_released_on_plugin_unload_and_preference_survives_reload",
+      "passed": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing.",
+    "Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately."
+  ]
+}

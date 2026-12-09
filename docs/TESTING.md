@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **93 tests passed, 0 failed**. The suite covers:
+`npm test`: **103 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -47,6 +47,10 @@ was copied, modified, or benchmarked.
   or overload throttling, preserving local notes omitted from remote listings,
   keeping baselines/jobs across restart, and allowing healthy work to finish
   even when more than four paths have broken metadata.
+- Screen wake-lock demand/release, rapid tab switches, late requests completing
+  after leaving/unloading, duplicate requests, OS releases, unsupported devices,
+  rejected requests/manual retry, and changing the preference without changing
+  the synchronization target.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -65,6 +69,37 @@ evidence of NAS network speed.
 `npm run check`, `npm run build`, and `node scripts/check-bundle.mjs` pass.
 The bundle has only `obsidian` as an external runtime dependency; Node APIs stay
 in development tooling.
+
+## Dashboard screen awake in 0.1.9
+
+The new preference defaults to true, including upgrades. It uses the browser's
+[Screen Wake Lock API](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API)
+only while the sync dashboard is the active Obsidian view, its document is visible
+and its window has focus. Switching tabs, backgrounding the app, closing the view,
+turning the option off or unloading the plugin releases only this plugin's lock.
+An acquisition that completes after leaving is released as well. An OS release
+does not trigger an immediate retry loop; foreground/tab changes or the Retry
+button can request a new lock.
+
+The dashboard switch saves the preference without restarting the engine. The
+global settings switch also controls the same preference. Unsupported or rejected
+requests are reported in the panel and do not affect synchronization. No wake-lock
+timers, extra WebDAV calls, file reads, native modules or global timeout changes
+are introduced. This does not keep synchronization running after the app is
+suspended or override the power button or device restrictions.
+
+`OCS_AWAKE_FIXTURE=1` exercises real Obsidian tab selection, the dashboard toggle,
+global settings, background/foreground events, plugin unload and preference reload
+with a controlled browser API and foreground state. The actual desktop API result
+is recorded separately; a supported API is not proof that a physical phone remains
+awake. Android/iOS hardware has not been tested.
+
+In this run, the native Linux desktop API reported an **active** screen wake lock
+while the dashboard was focused. The controlled lifecycle checks also verified
+that Retry is hidden when unneeded and can reacquire an OS-released lock. Full
+desktop results are in [obsidian-desktop.json](../artifacts/obsidian-desktop.json);
+the focused `OCS_AWAKE_ONLY=1 OCS_AWAKE_FIXTURE=1` rerun is in
+[obsidian-awake.json](../artifacts/obsidian-awake.json).
 
 ## HTTP 500 recovery in 0.1.7
 

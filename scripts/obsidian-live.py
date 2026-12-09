@@ -4,6 +4,7 @@ Run from the repository root after npm run build. Uses an isolated app profile,
 vault and remote folder. Reads ignored .env; never prints or exports its secrets.
 """
 import base64
+import atexit
 import hashlib
 import json
 import os
@@ -141,7 +142,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])}, indent=2)+'\n')
+    (ROOT/'artifacts'/('obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-desktop.json')).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])}, indent=2)+'\n')
 
 
 discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
@@ -154,6 +155,15 @@ if discovery_fixture:
 
 log = (PRIVATE/'obsidian.log').open('a')
 application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen(['obsidian', '--user-data-dir='+str(PROFILE), '--remote-debugging-port=19223', '--remote-debugging-address=127.0.0.1'], stdout=log, stderr=log)
+def close_test_application():
+    if application and application.poll() is None:
+        application.terminate()
+        try:
+            application.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            application.kill()
+            application.wait(timeout=5)
+atexit.register(close_test_application)
 deadline = time.monotonic()+90
 while True:
     try:
@@ -190,215 +200,282 @@ if discovery_fixture:
     wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'),seconds=90)
     record('resume_discovery_from_saved_checkpoint',passed=True)
 
-# Observe traffic without recording headers, URLs, or file contents.
-evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__ocsCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__ocsCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
-
-start=time.monotonic()
-evaluate('(async()=>{await app.vault.create("local-note.md","# Local note\\nFirst version.\\n");return true;})()')
-wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nFirst version.\n')
-record('automatic_new_md_upload',time.monotonic()-start)
-start=time.monotonic()
-evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"# Local note\\nEdited in Obsidian.\\n");return true;})()')
-wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nEdited in Obsidian.\n')
-record('automatic_md_edit_upload',time.monotonic()-start)
-
-start=time.monotonic()
-assert remote('PUT','local-note.md',b'# Local note\nEdited on NAS.\n').status_code in (201,204)
-wait_for(lambda: (VAULT/'local-note.md').read_bytes()==b'# Local note\nEdited on NAS.\n')
-record('automatic_md_edit_download',time.monotonic()-start)
-
-start=time.monotonic()
-evaluate('(async()=>{await app.vault.create("local-text.txt","Local TXT.\\n");return true;})()')
-wait_for(lambda: remote('GET','local-text.txt').content==b'Local TXT.\n')
-record('automatic_txt_upload',time.monotonic()-start)
-start=time.monotonic()
-assert remote('PUT','remote-text.txt',b'NAS TXT.\n').status_code in (201,204)
-wait_for(lambda: (VAULT/'remote-text.txt').exists() and (VAULT/'remote-text.txt').read_bytes()==b'NAS TXT.\n')
-record('automatic_txt_download',time.monotonic()-start)
-
-png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=')
-start=time.monotonic()
-evaluate('(async()=>{await app.vault.createBinary("pasted.png",Uint8Array.from(atob('+json.dumps(base64.b64encode(png).decode())+'),c=>c.charCodeAt(0)).buffer);await app.vault.create("image-note.md","# Image\\n![[pasted.png]]\\n");return true;})()')
-wait_for(lambda: remote('GET','pasted.png').content==png)
-record('automatic_embedded_image_upload',time.monotonic()-start)
-assert remote('PUT','nas-only.png',png).status_code in (201,204)
-assert remote('PUT','nas-only.pdf',b'ignored PDF').status_code in (201,204)
-assert remote('PUT','signal.txt',b'filter cycle completed').status_code in (201,204)
-wait_for(lambda: (VAULT/'signal.txt').exists())
-assert not (VAULT/'nas-only.png').exists()
-assert not (VAULT/'nas-only.pdf').exists()
-assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&/\\.(png|pdf)$/.test(c.path))')
-record('nas_images_and_other_files_not_downloaded',passed=True)
-
-# Establish a simultaneous edit before the 600 ms local debounce expires.
-wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"LOCAL CONFLICT\\n");return true;})()')
-assert remote('PUT','local-note.md',b'REMOTE CONFLICT\n').status_code in (201,204)
-wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]'))
-assert (VAULT/'local-note.md').read_bytes()==b'LOCAL CONFLICT\n'
-conflict=evaluate('app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]')
-assert (VAULT/conflict['copyPath']).read_bytes()==b'REMOTE CONFLICT\n'
-record('automatic_conflict_preserves_both_versions',passed=True)
-if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
-    wait_badge('local-note.md','conflict')
-    record('explorer_conflict_icon',passed=True)
-wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("local-note.md","local");return true;})()')
-wait_for(lambda: remote('GET','local-note.md').content==b'LOCAL CONFLICT\n')
-record('visual_conflict_resolution_engine',passed=True)
-assert not (VAULT/conflict['copyPath']).exists()
-assert not (VAULT/'OpenCloud sync conflicts').exists()
-record('resolved_conflict_copy_and_empty_root_removed',passed=True)
-if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
-    wait_badge('local-note.md','synced')
-    record('explorer_resolution_restores_synchronized_icon',passed=True)
-
-if os.environ.get('OCS_DELETE_FIXTURE'):
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__deleteCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__deleteCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
-    evaluate('(async()=>{await app.vault.create("delete-test.md","DELETE fixture\\n");return true;})()')
-    wait_for(lambda: remote('GET','delete-test.md').content==b'DELETE fixture\n')
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    deletion_start=time.monotonic()
-    evaluate('(async()=>{await app.fileManager.trashFile(app.vault.getAbstractFileByPath("delete-test.md"));return true;})()')
-    wait_for(lambda: remote('GET','delete-test.md').status_code==404)
-    assert evaluate('window.__deleteCalls.some(c=>c.method==="DELETE"&&c.path==="delete-test.md")')
-    assert not evaluate('window.__deleteCalls.some(c=>c.method==="MOVE"&&c.path==="delete-test.md")')
-    assert remote('PROPFIND','.opencloud-sync/trash').status_code==404
-    record('obsidian_deletion_sends_normal_webdav_delete',time.monotonic()-deletion_start,plugin_trash_copy=False,opencloud_manages_retention=True)
-    evaluate('(async()=>{await app.vault.create("remote-delete-test.txt","Remote DELETE fixture\\n");return true;})()')
-    wait_for(lambda: remote('GET','remote-delete-test.txt').content==b'Remote DELETE fixture\n')
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    assert remote('DELETE','remote-delete-test.txt').status_code==204
-    wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
-    record('nas_deletion_propagates_to_obsidian_trash',passed=True)
-
-if os.environ.get('OCS_BULK_DELETE_FIXTURE'):
-    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit')==0
-    paths=['bulk-note-'+str(i)+'.txt' for i in range(12)]
-    def put_bulk(path):
-        assert remote('PUT',path,b'Bulk deletion fixture\n').status_code in (201,204)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(put_bulk,paths))
-    wait_for(lambda: all((VAULT/path).exists() for path in paths))
-    # Suspend the test plugin so the next scan sees the entire deletion batch.
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false,syncDeletions:true,remoteDeletionLimit:5});return true;})()')
-    def delete_bulk(path):
-        assert remote('DELETE',path).status_code==204
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(delete_bulk,paths))
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="error"'))
-    assert 'Remote deletion limit (5)' in evaluate('app.plugins.plugins["opencloud-sync"].progress.error')
-    assert all((VAULT/path).exists() for path in paths)
-    record('configured_bulk_deletion_limit_preserves_notes',passed=True,missing_notes=12,limit=5)
-    # Reject invalid settings without replacing the running engine.
-    assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];const engine=p.engine;for(const limit of [-1,1.5,Infinity,NaN]){try{await p.configure({...p.settings,remoteDeletionLimit:limit});return false;}catch{if(p.engine!==engine||p.settings.remoteDeletionLimit!==5)return false;}}return true;})()''')
-    record('invalid_bulk_deletion_limits_rejected',passed=True)
-    evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
-    # Change the actual settings control and save through its button.
-    wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="Remote deletion limit")'))
-    evaluate('''(()=>{const rows=[...app.setting.activeTab.containerEl.querySelectorAll('.setting-item')];const row=rows.find(r=>r.querySelector('.setting-item-name')?.textContent==='Remote deletion limit');if(!row)throw Error('Missing deletion limit setting');const input=row.querySelector('input');if(input.value!=='5')throw Error('Unexpected deletion limit');input.value='0';input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));const save=rows.flatMap(r=>[...r.querySelectorAll('button')]).find(b=>b.textContent==='Save and reconnect');if(!save)throw Error('Missing save button');save.click();return true;})()''')
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit===0'))
-    wait_for(lambda: all(not (VAULT/path).exists() for path in paths))
+if os.environ.get('OCS_AWAKE_ONLY'):
+    evaluate('(async()=>{await app.vault.create("local-note.md","Awake test note\\n");return true;})()')
     wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
-    assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).remoteDeletionLimit;})()')==0
-    record('settings_ui_disables_limit_and_resumes_all_pending_deletions',passed=True,deleted_notes=12)
-    evaluate('(()=>{app.setting.close();return true;})()')
-    evaluate('(async()=>{await app.vault.create("after-bulk.md","Still synchronizing\\n");return true;})()')
-    wait_for(lambda: remote('GET','after-bulk.md').content==b'Still synchronizing\n')
-    record('automatic_upload_continues_after_bulk_deletions',passed=True)
+else:
+    # Observe traffic without recording headers, URLs, or file contents.
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__ocsCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__ocsCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
 
-if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
-    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus') is True
-    wait_badge('local-note.md','synced')
-    wait_badge('local-text.txt','synced')
-    wait_badge('pasted.png','synced')
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false});await app.vault.create("not-synced.md","Pending note\\n");await app.vault.create("excluded.pdf","Excluded fixture");return true;})()')
-    wait_badge('not-synced.md','unsynced')
-    wait_badge('excluded.pdf','excluded')
-    record('explorer_pending_and_excluded_icons',passed=True)
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
-    wait_badge('not-synced.md','synced')
+    start=time.monotonic()
+    evaluate('(async()=>{await app.vault.create("local-note.md","# Local note\\nFirst version.\\n");return true;})()')
+    wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nFirst version.\n')
+    record('automatic_new_md_upload',time.monotonic()-start)
+    start=time.monotonic()
+    evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"# Local note\\nEdited in Obsidian.\\n");return true;})()')
+    wait_for(lambda: remote('GET','local-note.md').content==b'# Local note\nEdited in Obsidian.\n')
+    record('automatic_md_edit_upload',time.monotonic()-start)
+
+    start=time.monotonic()
+    assert remote('PUT','local-note.md',b'# Local note\nEdited on NAS.\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'local-note.md').read_bytes()==b'# Local note\nEdited on NAS.\n')
+    record('automatic_md_edit_download',time.monotonic()-start)
+
+    start=time.monotonic()
+    evaluate('(async()=>{await app.vault.create("local-text.txt","Local TXT.\\n");return true;})()')
+    wait_for(lambda: remote('GET','local-text.txt').content==b'Local TXT.\n')
+    record('automatic_txt_upload',time.monotonic()-start)
+    start=time.monotonic()
+    assert remote('PUT','remote-text.txt',b'NAS TXT.\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'remote-text.txt').exists() and (VAULT/'remote-text.txt').read_bytes()==b'NAS TXT.\n')
+    record('automatic_txt_download',time.monotonic()-start)
+
+    png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=')
+    start=time.monotonic()
+    evaluate('(async()=>{await app.vault.createBinary("pasted.png",Uint8Array.from(atob('+json.dumps(base64.b64encode(png).decode())+'),c=>c.charCodeAt(0)).buffer);await app.vault.create("image-note.md","# Image\\n![[pasted.png]]\\n");return true;})()')
+    wait_for(lambda: remote('GET','pasted.png').content==png)
+    record('automatic_embedded_image_upload',time.monotonic()-start)
+    assert remote('PUT','nas-only.png',png).status_code in (201,204)
+    assert remote('PUT','nas-only.pdf',b'ignored PDF').status_code in (201,204)
+    assert remote('PUT','signal.txt',b'filter cycle completed').status_code in (201,204)
+    wait_for(lambda: (VAULT/'signal.txt').exists())
+    assert not (VAULT/'nas-only.png').exists()
+    assert not (VAULT/'nas-only.pdf').exists()
+    assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&/\\.(png|pdf)$/.test(c.path))')
+    record('nas_images_and_other_files_not_downloaded',passed=True)
+
+    # Establish a simultaneous edit before the 600 ms local debounce expires.
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    # Hold just this fixture's upload to observe overlapping row states.
-    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.upload.bind(c);c.upload=async(path,...rest)=>{if(path==='in-progress.md')await new Promise(resolve=>window.__releaseStatusUpload=resolve);return original(path,...rest);};return true;})()''')
-    evaluate('(async()=>{await app.vault.create("in-progress.md","Upload in progress\\n");return true;})()')
-    wait_badge('in-progress.md','syncing')
-    evaluate('(async()=>{await app.vault.create("waiting.md","Waiting note\\n");return true;})()')
-    wait_badge('waiting.md','unsynced')
-    screenshot('explorer-file-status.png',1200)
-    record('explorer_simultaneous_synchronized_uploading_and_pending_icons',passed=True)
-    evaluate('(()=>{window.__releaseStatusUpload();return true;})()')
-    wait_badge('in-progress.md','synced')
-    wait_badge('waiting.md','synced')
-    # Exercise the actual settings switch and Save and reconnect button.
-    for enabled in [False, True]:
+    evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"LOCAL CONFLICT\\n");return true;})()')
+    assert remote('PUT','local-note.md',b'REMOTE CONFLICT\n').status_code in (201,204)
+    wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]'))
+    assert (VAULT/'local-note.md').read_bytes()==b'LOCAL CONFLICT\n'
+    conflict=evaluate('app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]')
+    assert (VAULT/conflict['copyPath']).read_bytes()==b'REMOTE CONFLICT\n'
+    record('automatic_conflict_preserves_both_versions',passed=True)
+    if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+        wait_badge('local-note.md','conflict')
+        record('explorer_conflict_icon',passed=True)
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("local-note.md","local");return true;})()')
+    wait_for(lambda: remote('GET','local-note.md').content==b'LOCAL CONFLICT\n')
+    record('visual_conflict_resolution_engine',passed=True)
+    assert not (VAULT/conflict['copyPath']).exists()
+    assert not (VAULT/'OpenCloud sync conflicts').exists()
+    record('resolved_conflict_copy_and_empty_root_removed',passed=True)
+    if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+        wait_badge('local-note.md','synced')
+        record('explorer_resolution_restores_synchronized_icon',passed=True)
+
+    if os.environ.get('OCS_DELETE_FIXTURE'):
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;window.__deleteCalls=[];const original=c.request;c.request=async function(method,path,...rest){window.__deleteCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
+        evaluate('(async()=>{await app.vault.create("delete-test.md","DELETE fixture\\n");return true;})()')
+        wait_for(lambda: remote('GET','delete-test.md').content==b'DELETE fixture\n')
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        deletion_start=time.monotonic()
+        evaluate('(async()=>{await app.fileManager.trashFile(app.vault.getAbstractFileByPath("delete-test.md"));return true;})()')
+        wait_for(lambda: remote('GET','delete-test.md').status_code==404)
+        assert evaluate('window.__deleteCalls.some(c=>c.method==="DELETE"&&c.path==="delete-test.md")')
+        assert not evaluate('window.__deleteCalls.some(c=>c.method==="MOVE"&&c.path==="delete-test.md")')
+        assert remote('PROPFIND','.opencloud-sync/trash').status_code==404
+        record('obsidian_deletion_sends_normal_webdav_delete',time.monotonic()-deletion_start,plugin_trash_copy=False,opencloud_manages_retention=True)
+        evaluate('(async()=>{await app.vault.create("remote-delete-test.txt","Remote DELETE fixture\\n");return true;})()')
+        wait_for(lambda: remote('GET','remote-delete-test.txt').content==b'Remote DELETE fixture\n')
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        assert remote('DELETE','remote-delete-test.txt').status_code==204
+        wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
+        record('nas_deletion_propagates_to_obsidian_trash',passed=True)
+
+    if os.environ.get('OCS_BULK_DELETE_FIXTURE'):
+        assert evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit')==0
+        paths=['bulk-note-'+str(i)+'.txt' for i in range(12)]
+        def put_bulk(path):
+            assert remote('PUT',path,b'Bulk deletion fixture\n').status_code in (201,204)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(put_bulk,paths))
+        wait_for(lambda: all((VAULT/path).exists() for path in paths))
+        # Suspend the test plugin so the next scan sees the entire deletion batch.
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false,syncDeletions:true,remoteDeletionLimit:5});return true;})()')
+        def delete_bulk(path):
+            assert remote('DELETE',path).status_code==204
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(delete_bulk,paths))
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="error"'))
+        assert 'Remote deletion limit (5)' in evaluate('app.plugins.plugins["opencloud-sync"].progress.error')
+        assert all((VAULT/path).exists() for path in paths)
+        record('configured_bulk_deletion_limit_preserves_notes',passed=True,missing_notes=12,limit=5)
+        # Reject invalid settings without replacing the running engine.
+        assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];const engine=p.engine;for(const limit of [-1,1.5,Infinity,NaN]){try{await p.configure({...p.settings,remoteDeletionLimit:limit});return false;}catch{if(p.engine!==engine||p.settings.remoteDeletionLimit!==5)return false;}}return true;})()''')
+        record('invalid_bulk_deletion_limits_rejected',passed=True)
         evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
-        wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="File explorer status icons")'))
-        evaluate('''(()=>{const root=app.setting.activeTab.containerEl;const row=[...root.querySelectorAll('.setting-item')].find(r=>r.querySelector('.setting-item-name')?.textContent==='File explorer status icons');row.querySelector('.checkbox-container').click();[...root.querySelectorAll('button')].find(b=>b.textContent==='Save and reconnect').click();return true;})()''')
-        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus')==enabled)
-        if enabled:
-            wait_badge('local-note.md','synced')
-        else:
-            wait_for(lambda: evaluate('document.querySelectorAll(".ocs-file-status").length')==0)
-        assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).showFileStatus;})()')==enabled
+        # Change the actual settings control and save through its button.
+        wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="Remote deletion limit")'))
+        evaluate('''(()=>{const rows=[...app.setting.activeTab.containerEl.querySelectorAll('.setting-item')];const row=rows.find(r=>r.querySelector('.setting-item-name')?.textContent==='Remote deletion limit');if(!row)throw Error('Missing deletion limit setting');const input=row.querySelector('input');if(input.value!=='5')throw Error('Unexpected deletion limit');input.value='0';input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));const save=rows.flatMap(r=>[...r.querySelectorAll('button')]).find(b=>b.textContent==='Save and reconnect');if(!save)throw Error('Missing save button');save.click();return true;})()''')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit===0'))
+        wait_for(lambda: all(not (VAULT/path).exists() for path in paths))
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).remoteDeletionLimit;})()')==0
+        record('settings_ui_disables_limit_and_resumes_all_pending_deletions',passed=True,deleted_notes=12)
+        evaluate('(()=>{app.setting.close();return true;})()')
+        evaluate('(async()=>{await app.vault.create("after-bulk.md","Still synchronizing\\n");return true;})()')
+        wait_for(lambda: remote('GET','after-bulk.md').content==b'Still synchronizing\n')
+        record('automatic_upload_continues_after_bulk_deletions',passed=True)
+
+    if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+        assert evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus') is True
+        wait_badge('local-note.md','synced')
+        wait_badge('local-text.txt','synced')
+        wait_badge('pasted.png','synced')
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false});await app.vault.create("not-synced.md","Pending note\\n");await app.vault.create("excluded.pdf","Excluded fixture");return true;})()')
+        wait_badge('not-synced.md','unsynced')
+        wait_badge('excluded.pdf','excluded')
+        record('explorer_pending_and_excluded_icons',passed=True)
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
+        wait_badge('not-synced.md','synced')
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        # Hold just this fixture's upload to observe overlapping row states.
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.upload.bind(c);c.upload=async(path,...rest)=>{if(path==='in-progress.md')await new Promise(resolve=>window.__releaseStatusUpload=resolve);return original(path,...rest);};return true;})()''')
+        evaluate('(async()=>{await app.vault.create("in-progress.md","Upload in progress\\n");return true;})()')
+        wait_badge('in-progress.md','syncing')
+        evaluate('(async()=>{await app.vault.create("waiting.md","Waiting note\\n");return true;})()')
+        wait_badge('waiting.md','unsynced')
+        screenshot('explorer-file-status.png',1200)
+        record('explorer_simultaneous_synchronized_uploading_and_pending_icons',passed=True)
+        evaluate('(()=>{window.__releaseStatusUpload();return true;})()')
+        wait_badge('in-progress.md','synced')
+        wait_badge('waiting.md','synced')
+        # Exercise the actual settings switch and Save and reconnect button.
+        for enabled in [False, True]:
+            evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+            wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="File explorer status icons")'))
+            evaluate('''(()=>{const root=app.setting.activeTab.containerEl;const row=[...root.querySelectorAll('.setting-item')].find(r=>r.querySelector('.setting-item-name')?.textContent==='File explorer status icons');row.querySelector('.checkbox-container').click();[...root.querySelectorAll('button')].find(b=>b.textContent==='Save and reconnect').click();return true;})()''')
+            wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus')==enabled)
+            if enabled:
+                wait_badge('local-note.md','synced')
+            else:
+                wait_for(lambda: evaluate('document.querySelectorAll(".ocs-file-status").length')==0)
+            assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).showFileStatus;})()')==enabled
+        evaluate('(()=>{app.setting.close();return true;})()')
+        record('explorer_status_settings_switch_removes_and_restores_icons',passed=True)
+        evaluate('(async()=>{await app.vault.rename(app.vault.getAbstractFileByPath("waiting.md"),"renamed.md");return true;})()')
+        wait_badge('renamed.md','synced')
+        assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
+        record('explorer_rename_updates_without_duplicate_icons',passed=True)
+
+    if os.environ.get('OCS_SERVER_ERROR_FIXTURE'):
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        # Keep real requestUrl for all other requests; inject a persistent 500 only
+        # for this synthetic note, independently of actual NAS availability.
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectServerError=true;c.transport=async request=>{if(window.__injectServerError&&request.method==='GET'&&request.url.endsWith('/server-500.txt'))return {status:500,headers:{'x-request-id':'injected-ui-500'},data:new ArrayBuffer(0)};return original(request);};return true;})()''')
+        assert remote('PUT','server-500.txt',b'Queued during injected HTTP 500\n').status_code in (201,204)
+        assert remote('PUT','server-healthy.txt',b'Other notes continue\n').status_code in (201,204)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+        assert (VAULT/'server-healthy.txt').read_bytes()==b'Other notes continue\n'
+        assert not (VAULT/'server-500.txt').exists()
+        assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==1
+        assert evaluate('app.plugins.plugins["opencloud-sync"].progress.failed')==1
+        evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+        wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("GET /server-500.txt (request injected-ui-500)")'))
+        screenshot('dashboard-server-retry.png',1200)
+        assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];await p.writeQueue;return JSON.parse(await app.vault.adapter.read(p.pendingPath)).paths.includes('server-500.txt');})()''')
+        record('injected_http500_retains_pending_job_and_displays_operation_while_other_notes_download',passed=True)
+        evaluate('(async()=>{window.__injectServerError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        wait_for(lambda: (VAULT/'server-500.txt').exists())
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        assert (VAULT/'server-500.txt').read_bytes()==b'Queued during injected HTTP 500\n'
+        record('injected_http500_pending_note_recovers_without_resetting_cache',passed=True)
+
+    if os.environ.get('OCS_METADATA_FIXTURE'):
+        assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
+        wait_for(lambda: (VAULT/'metadata-note.txt').exists())
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];window.__previousDeletions=p.settings.syncDeletions;await p.configure({...p.settings,syncDeletions:true});return true;})()')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        # Simulate the observed NAS inconsistency: the parent lists successfully
+        # without this note, but its direct stat reports missing parent metadata.
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectMetadataError=true;c.transport=async request=>{if(window.__injectMetadataError&&request.method==='PROPFIND'&&request.url.endsWith('/metadata-note.txt'))return {status:500,headers:{},data:new TextEncoder().encode('<d:error xmlns:d="DAV" xmlns:s="http://sabredav.org/ns"><s:message>stat:could not read child node: internal error: Missing parent ID on node</s:message></d:error>').buffer};return original(request);};return true;})()''')
+        assert remote('DELETE','metadata-note.txt').status_code==204
+        assert remote('PUT','metadata-healthy.txt',b'Healthy metadata note\n').status_code in (201,204)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+        assert (VAULT/'metadata-note.txt').read_bytes()==b'Preserve local note during missing-parent metadata error\n'
+        assert (VAULT/'metadata-healthy.txt').read_bytes()==b'Healthy metadata note\n'
+        assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==4
+        assert evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.baselines["metadata-note.txt"]')
+        evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+        wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("Missing parent ID on node")'))
+        screenshot('dashboard-metadata-repair.png',1200)
+        record('missing_parent_metadata_preserves_local_note_with_deletion_propagation_enabled',passed=True)
+        assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
+        evaluate('(async()=>{window.__injectMetadataError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:window.__previousDeletions});return true;})()')
+        record('metadata_repair_recovers_queued_note_without_cache_reset',passed=True)
+
+if os.environ.get('OCS_AWAKE_FIXTURE'):
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    # Observe the real platform result, then use a controlled browser API to
+    # verify Obsidian tab/lifecycle wiring without claiming phone hardware tests.
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus!=="requesting"'))
+    native=evaluate('({supported:!!navigator.wakeLock,status:document.querySelector(".ocs-awake-status")?.dataset.awakeStatus,focused:document.hasFocus(),visibility:document.visibilityState})')
+    record('screen_awake_native_desktop_api_observation',**native)
+    evaluate('''(async()=>{const note=app.workspace.getLeaf('tab');await note.openFile(app.vault.getAbstractFileByPath('local-note.md'));for(const leaf of app.workspace.getLeavesOfType('opencloud-sync-status'))leaf.detach();window.__originalFocus=Object.getOwnPropertyDescriptor(document,'hasFocus');Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});window.__originalWakeLock=Object.getOwnPropertyDescriptor(navigator,'wakeLock');window.__wakeRequests=0;window.__wakeLocks=[];Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async type=>{if(type!=='screen')throw Error('Unexpected lock type');window.__wakeRequests++;const lock=new EventTarget();lock.released=false;lock.type='screen';lock.release=async()=>{lock.released=true;lock.dispatchEvent(new Event('release'));};window.__wakeLocks.push(lock);return lock;}}});await app.plugins.plugins['opencloud-sync'].openStatus();return true;})()''')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    assert evaluate('window.__wakeRequests')==1
+    note_leaf=evaluate('''(async()=>{const leaf=app.workspace.getLeaf('tab');await leaf.openFile(app.vault.getAbstractFileByPath('local-note.md'));return leaf.id;})()''')
+    wait_for(lambda: evaluate('window.__wakeLocks.every(lock=>lock.released)'))
+    before=evaluate('window.__wakeRequests')
+    time.sleep(.3)
+    assert evaluate('window.__wakeRequests')==before
+    record('screen_awake_released_on_note_tab_without_new_lock_requests',passed=True)
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    assert evaluate('window.__wakeRequests')==before+1
+    assert evaluate('getComputedStyle(document.querySelector(".ocs-awake-retry")).display')=='none'
+    evaluate('(()=>{const lock=window.__wakeLocks[window.__wakeLocks.length-1];lock.released=true;lock.dispatchEvent(new Event("release"));return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="released"'))
+    assert evaluate('getComputedStyle(document.querySelector(".ocs-awake-retry")).display')!='none'
+    evaluate('(()=>{document.querySelector(".ocs-awake-retry").click();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    assert evaluate('getComputedStyle(document.querySelector(".ocs-awake-retry")).display')=='none'
+    record('screen_awake_retry_button_only_visible_when_needed_and_restores_lock',passed=True)
+    # Exercise the dashboard switch; it must not restart synchronization.
+    evaluate('''(()=>{window.__awakeEngine=app.plugins.plugins['opencloud-sync'].engine;const row=[...document.querySelectorAll('.opencloud-sync-panel .setting-item')].find(el=>el.querySelector('.setting-item-name')?.textContent==='Keep screen awake');row.querySelector('.checkbox-container').click();return true;})()''')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.keepScreenAwake===false'))
+    wait_for(lambda: evaluate('window.__wakeLocks.every(lock=>lock.released)'))
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine===window.__awakeEngine')
+    wait_for(lambda: evaluate('(async()=>!(await app.plugins.plugins["opencloud-sync"].loadData()).keepScreenAwake)()'))
+    record('screen_awake_dashboard_switch_persists_without_restarting_sync',passed=True)
+    evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+    wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="Keep screen awake in sync dashboard")'))
+    evaluate('''(()=>{const root=app.setting.activeTab.containerEl;const row=[...root.querySelectorAll('.setting-item')].find(el=>el.querySelector('.setting-item-name')?.textContent==='Keep screen awake in sync dashboard');row.querySelector('.checkbox-container').click();[...root.querySelectorAll('button')].find(el=>el.textContent==='Save and reconnect').click();return true;})()''')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.keepScreenAwake===true'))
     evaluate('(()=>{app.setting.close();return true;})()')
-    record('explorer_status_settings_switch_removes_and_restores_icons',passed=True)
-    evaluate('(async()=>{await app.vault.rename(app.vault.getAbstractFileByPath("waiting.md"),"renamed.md");return true;})()')
-    wait_badge('renamed.md','synced')
-    assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
-    record('explorer_rename_updates_without_duplicate_icons',passed=True)
-
-if os.environ.get('OCS_SERVER_ERROR_FIXTURE'):
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    # Keep real requestUrl for all other requests; inject a persistent 500 only
-    # for this synthetic note, independently of actual NAS availability.
-    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectServerError=true;c.transport=async request=>{if(window.__injectServerError&&request.method==='GET'&&request.url.endsWith('/server-500.txt'))return {status:500,headers:{'x-request-id':'injected-ui-500'},data:new ArrayBuffer(0)};return original(request);};return true;})()''')
-    assert remote('PUT','server-500.txt',b'Queued during injected HTTP 500\n').status_code in (201,204)
-    assert remote('PUT','server-healthy.txt',b'Other notes continue\n').status_code in (201,204)
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
-    assert (VAULT/'server-healthy.txt').read_bytes()==b'Other notes continue\n'
-    assert not (VAULT/'server-500.txt').exists()
-    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==1
-    assert evaluate('app.plugins.plugins["opencloud-sync"].progress.failed')==1
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    record('screen_awake_global_settings_switch_restores_the_lock',passed=True)
+    evaluate('(()=>{for(const leaf of app.workspace.getLeavesOfType("opencloud-sync-status"))leaf.detach();return true;})()')
+    wait_for(lambda: evaluate('window.__wakeLocks.every(lock=>lock.released)'))
     evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
-    wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("GET /server-500.txt (request injected-ui-500)")'))
-    screenshot('dashboard-server-retry.png',1200)
-    assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];await p.writeQueue;return JSON.parse(await app.vault.adapter.read(p.pendingPath)).paths.includes('server-500.txt');})()''')
-    record('injected_http500_retains_pending_job_and_displays_operation_while_other_notes_download',passed=True)
-    evaluate('(async()=>{window.__injectServerError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
-    wait_for(lambda: (VAULT/'server-500.txt').exists())
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
-    assert (VAULT/'server-500.txt').read_bytes()==b'Queued during injected HTTP 500\n'
-    record('injected_http500_pending_note_recovers_without_resetting_cache',passed=True)
-
-if os.environ.get('OCS_METADATA_FIXTURE'):
-    assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
-    wait_for(lambda: (VAULT/'metadata-note.txt').exists())
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];window.__previousDeletions=p.settings.syncDeletions;await p.configure({...p.settings,syncDeletions:true});return true;})()')
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
-    # Simulate the observed NAS inconsistency: the parent lists successfully
-    # without this note, but its direct stat reports missing parent metadata.
-    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectMetadataError=true;c.transport=async request=>{if(window.__injectMetadataError&&request.method==='PROPFIND'&&request.url.endsWith('/metadata-note.txt'))return {status:500,headers:{},data:new TextEncoder().encode('<d:error xmlns:d="DAV" xmlns:s="http://sabredav.org/ns"><s:message>stat:could not read child node: internal error: Missing parent ID on node</s:message></d:error>').buffer};return original(request);};return true;})()''')
-    assert remote('DELETE','metadata-note.txt').status_code==204
-    assert remote('PUT','metadata-healthy.txt',b'Healthy metadata note\n').status_code in (201,204)
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
-    assert (VAULT/'metadata-note.txt').read_bytes()==b'Preserve local note during missing-parent metadata error\n'
-    assert (VAULT/'metadata-healthy.txt').read_bytes()==b'Healthy metadata note\n'
-    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==4
-    assert evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.baselines["metadata-note.txt"]')
-    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
-    wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("Missing parent ID on node")'))
-    screenshot('dashboard-metadata-repair.png',1200)
-    record('missing_parent_metadata_preserves_local_note_with_deletion_propagation_enabled',passed=True)
-    assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
-    evaluate('(async()=>{window.__injectMetadataError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
-    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
-    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:window.__previousDeletions});return true;})()')
-    record('metadata_repair_recovers_queued_note_without_cache_reset',passed=True)
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    record('screen_awake_released_on_dashboard_close_and_reacquired_on_reopen',passed=True)
+    # Simulate background/foreground using the same visibility event as mobile.
+    evaluate('''(()=>{window.__originalVisibility=Object.getOwnPropertyDescriptor(document,'visibilityState');Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));return true;})()''')
+    wait_for(lambda: evaluate('window.__wakeLocks.every(lock=>lock.released)'))
+    evaluate('''(()=>{if(window.__originalVisibility)Object.defineProperty(document,'visibilityState',window.__originalVisibility);else delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'));return true;})()''')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    record('screen_awake_released_in_background_and_restored_on_return',passed=True)
+    evaluate('''(async()=>{await app.plugins.disablePlugin('opencloud-sync');return true;})()''')
+    wait_for(lambda: evaluate('window.__wakeLocks.every(lock=>lock.released)'))
+    evaluate('''(async()=>{await app.plugins.enablePlugin('opencloud-sync');await app.plugins.plugins['opencloud-sync'].openStatus();return true;})()''')
+    wait_for(lambda: evaluate('document.querySelector(".ocs-awake-status")?.dataset.awakeStatus==="active"'))
+    wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine'))
+    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.keepScreenAwake') is True
+    record('screen_awake_released_on_plugin_unload_and_preference_survives_reload',passed=True)
+    # Release the controlled lock and restore the genuine browser API/state.
+    evaluate('''(async()=>{for(const leaf of app.workspace.getLeavesOfType('opencloud-sync-status'))leaf.detach();if(window.__originalWakeLock)Object.defineProperty(navigator,'wakeLock',window.__originalWakeLock);else delete navigator.wakeLock;if(window.__originalFocus)Object.defineProperty(document,'hasFocus',window.__originalFocus);else delete document.hasFocus;await app.plugins.plugins['opencloud-sync'].openStatus();return true;})()''')
 
 if os.environ.get('OCS_OFFLINE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))

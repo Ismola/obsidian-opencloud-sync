@@ -28,3 +28,4 @@
 .ocs-rule{border:1px solid var(--background-modifier-border);border-radius:12px;padding:0 14px;margin:14px 0}.ocs-rule .setting-item{flex-wrap:wrap;gap:10px}
 @media(max-width:600px){.opencloud-sync-panel{padding:16px}.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}}
 @container(max-width:480px){.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}}
+.opencloud-sync-panel .ocs-awake-retry[hidden] { display: none; }

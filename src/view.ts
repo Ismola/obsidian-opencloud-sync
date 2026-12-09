@@ -1,12 +1,38 @@
-import { ItemView, WorkspaceLeaf, Notice, setIcon } from 'obsidian';
+import { ItemView, WorkspaceLeaf, Notice, Setting, setIcon } from 'obsidian';
 import type OpenCloudSync from './main';
+import { ScreenAwake } from './awake';
 export const VIEW_TYPE='opencloud-sync-status';
 export class SyncStatusView extends ItemView {
+  private awake:ScreenAwake|undefined;
   constructor(leaf:WorkspaceLeaf,private plugin:OpenCloudSync){super(leaf);}
   getViewType():string{return VIEW_TYPE;}
   getDisplayText():string{return 'OpenCloud sync';}
   getIcon():string{return 'cloud-upload';}
-  async onOpen():Promise<void>{this.render();}
+  async onOpen():Promise<void>{
+    const doc=this.containerEl.ownerDocument;const win=doc.defaultView;
+    this.awake=new ScreenAwake(win?.navigator.wakeLock,()=>this.renderAwakeStatus());
+    this.registerEvent(this.app.workspace.on('active-leaf-change',()=>this.updateAwake()));
+    this.registerEvent(this.app.workspace.on('layout-change',()=>this.updateAwake()));
+    this.registerDomEvent(doc,'visibilitychange',()=>this.updateAwake());
+    if(win){this.registerDomEvent(win,'focus',()=>this.updateAwake());this.registerDomEvent(win,'blur',()=>this.updateAwake());}
+    this.register(()=>this.stopKeepingAwake());
+    this.render();this.updateAwake();
+  }
+  async onClose():Promise<void>{this.stopKeepingAwake();}
+  stopKeepingAwake():void {this.awake?.dispose();}
+  updateAwake():void {
+    const doc=this.containerEl.ownerDocument;
+    this.awake?.setWanted(this.plugin.settings.keepScreenAwake&&doc.visibilityState==='visible'&&doc.hasFocus()&&this.app.workspace.getActiveViewOfType(SyncStatusView)===this);
+    this.renderAwakeStatus();
+  }
+  private renderAwakeStatus():void {
+    const status=this.awake?.status??'off';
+    const labels={off:'Normal screen timeout',requesting:'Requesting screen wake lock…',active:'Screen stays awake while this tab is active',unsupported:'Keeping the screen awake is not supported on this device',unavailable:'The device did not allow keeping the screen awake',released:'The device released the screen wake lock'};
+    const label=this.contentEl.querySelector<HTMLElement>('.ocs-awake-status');
+    if(label){label.textContent=labels[status];label.dataset.awakeStatus=status;}
+    const retry=this.contentEl.querySelector<HTMLButtonElement>('.ocs-awake-retry');
+    if(retry)retry.hidden=!this.plugin.settings.keepScreenAwake||!['unavailable','released'].includes(status);
+  }
   render():void {
     const root=this.contentEl;root.empty();root.addClass('opencloud-sync-panel');
     const p=this.plugin.progress;
@@ -16,6 +42,9 @@ export class SyncStatusView extends ItemView {
     const sync=actions.createEl('button',{text:'Sync now',cls:'mod-cta'});sync.disabled=!this.plugin.settings.enabled||!!this.plugin.engine?.running;sync.onclick=()=>void this.plugin.syncNow();
     const pause=actions.createEl('button',{text:this.plugin.settings.enabled?'Pause':'Resume'});pause.onclick=()=>void this.plugin.toggle();
     actions.createEl('button',{text:'Settings'}).onclick=()=>this.plugin.openSettings();
+    new Setting(root).setName('Keep screen awake').addToggle(c=>c.setValue(this.plugin.settings.keepScreenAwake).onChange(enabled=>void this.plugin.setKeepScreenAwake(enabled).catch(()=>new Notice('Could not save the screen awake setting.'))));
+    const awake=root.createDiv({cls:'ocs-muted'});awake.createSpan({cls:'ocs-awake-status'});
+    const retry=awake.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
     const state=root.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':'refresh-cw');
     const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Files are queued for retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
     state.createEl('strong',{text:labels[p.phase]});

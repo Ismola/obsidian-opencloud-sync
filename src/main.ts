@@ -157,15 +157,22 @@ export default class OpenCloudSync extends Plugin {
     const next=structuredClone(settings);
     const task=this.configuration.catch(()=>undefined).then(async()=>{
       await this.stop();this.settings=next;await this.saveData(this.settings);this.engine=null;this.explorer?.configure();
+      for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.updateAwake();
       await this.start().catch(error=>this.showError(error));
     });
     this.configuration=task;await task;
   }
   async toggle():Promise<void>{await this.configure({...this.settings,enabled:!this.settings.enabled});}
+  async setKeepScreenAwake(enabled:boolean):Promise<void> {
+    this.settings.keepScreenAwake=enabled;
+    for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.updateAwake();
+    await this.saveData(this.settings);
+  }
   async openStatus():Promise<void> {
     let leaf=this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:VIEW_TYPE,active:true});}
     await this.app.workspace.revealLeaf(leaf);
+    this.app.workspace.setActiveLeaf(leaf,{focus:true});
   }
   openSettings():void {
     // Obsidian exposes the settings window internally; commands work without it.
@@ -179,6 +186,7 @@ export default class OpenCloudSync extends Plugin {
     this.engine?.stop();await this.engine?.flush();await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
   }
   onunload():void {
+    for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.stopKeepingAwake();
     this.stopping=true;if(this.timer!==undefined)window.clearTimeout(this.timer);if(this.debounce!==undefined)window.clearTimeout(this.debounce);
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);this.engine?.stop();
   }

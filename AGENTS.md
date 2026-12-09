@@ -30,6 +30,10 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   and do not count these paths as proof of a service-wide overload.
 - Distinguish local edit events from remote discovery when reusing local hashes.
   Offline checkpoints write a small pending queue, not the entire state cache.
+- Screen wake locks belong only to the active, foreground sync dashboard. Release
+  our own sentinel on tab changes, background, view close, disabling the option
+  and plugin unload, including late async acquisitions. Do not alter global sleep
+  settings or fight OS releases in a loop. Keep this independent of sync polling.
 
 ## Data integrity
 

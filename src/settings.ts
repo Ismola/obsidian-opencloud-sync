@@ -34,6 +34,7 @@ export class SyncSettingsTab extends PluginSettingTab {
       sample=v;try{const rules=new Rules(draft.rules);const rule=rules.rule(sample);preview.setText(rule?`${rule.name}: ${rule.mode}${rule.embeddedOnly?' (requires an embed for upload)':''}`:'Excluded');}catch(error){preview.setText((error as Error).message);}
     }));
     new Setting(root).setName('Performance').setHeading();
+    new Setting(root).setName('Keep screen awake in sync dashboard').setDesc('On by default. Keeps the screen on only while the OpenCloud Sync tab is active and Obsidian is in the foreground. Other tabs use the normal screen timeout.').addToggle(c=>c.setValue(draft.keepScreenAwake).onChange(v=>draft.keepScreenAwake=v));
     new Setting(root).setName('Remote check interval').setDesc('Seconds between checks. An unchanged tree uses one metadata request.').addText(c=>c.setValue(String(draft.pollSeconds)).onChange(v=>draft.pollSeconds=Number(v)));
     new Setting(root).setName('Upload delay').setDesc('Milliseconds after editing before syncing; minimum 200.').addText(c=>c.setValue(String(draft.debounceMs)).onChange(v=>draft.debounceMs=Number(v)));
     new Setting(root).setName('Concurrent transfers').setDesc('Maximum between 1 and 8. Automatically reduced after temporary server errors. Use 1 for a busy NAS.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));

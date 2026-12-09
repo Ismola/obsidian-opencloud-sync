@@ -166,6 +166,10 @@ and maximum concurrent operations **4**. These can be changed in settings.
 - Known **Missing parent ID on node** failures are identified as server metadata
   problems. Affected notes remain queued while healthy files continue. See
   [metadata diagnosis and recovery](docs/METADATA-ERRORS.md).
+- **Keep screen awake** is on by default in the active sync dashboard. Switching
+  to another tab or putting Obsidian in the background restores the normal screen
+  timeout. Toggle it in the dashboard or plugin settings. The indicator reports
+  unsupported devices or OS restrictions; it does not enable background syncing.
 - Changed directory ETags guide bounded traversal into modified branches only.
 - Local events and a startup stat comparison find edits; unchanged idle checks
   do not read or hash all notes, or rewrite the full state file.
