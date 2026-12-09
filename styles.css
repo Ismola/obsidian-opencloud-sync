@@ -16,7 +16,7 @@
 .ocs-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
 .ocs-state{display:flex;gap:10px;align-items:center;padding:18px;border-radius:12px;background:var(--background-secondary)}
 .ocs-state-idle{color:var(--text-success)}.ocs-state-error,.ocs-error{color:var(--text-error)}
-.ocs-state-checking svg,.ocs-state-uploading svg,.ocs-state-downloading svg{animation:ocs-spin 2s linear infinite}
+.ocs-state-checking svg,.ocs-state-retrying svg,.ocs-state-uploading svg,.ocs-state-downloading svg{animation:ocs-spin 2s linear infinite}
 @keyframes ocs-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.ocs-state svg{animation:none}}
 .ocs-current{overflow-wrap:anywhere}.ocs-progress{width:100%;height:10px;margin-top:18px;accent-color:var(--interactive-accent)}

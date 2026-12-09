@@ -1,0 +1,6 @@
+{
+  "$kind": "http-request", "order": 2000, "method": "PROPFIND", "url": "{{test_url}}/flat",
+  "headers": {"Depth": "1", "Content-Type": "application/xml"},
+  "body": {"type": "xml", "content": "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"},
+  "scripts": [{"type": "afterResponse", "language": "text/javascript", "code": "pm.test('Large flat directory listing is available',()=>pm.response.to.have.status(207));pm.test('Fixture note is present',()=>pm.expect(pm.response.text()).to.include('note-0.txt'));"}]
+}

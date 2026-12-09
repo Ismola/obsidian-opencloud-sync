@@ -6,7 +6,7 @@ const env=process.env;
 for(const key of ['OPENCLOUD_URL','OPENCLOUD_SPACE_ID','OPENCLOUD_USERNAME','OPENCLOUD_PASSWORD','OPENCLOUD_TEST_PATH'])assert.ok(env[key],`Missing ${key}`);
 assert.ok(env.OPENCLOUD_TEST_PATH.startsWith('/OpenCloud-Sync-Development-Test'));
 const space=env.OPENCLOUD_URL.replace(/\/+$/,'')+'/remote.php/dav/spaces/'+encodeURIComponent(env.OPENCLOUD_SPACE_ID);
-const path=env.OPENCLOUD_TEST_PATH+'/api-'+Date.now();
+const path=env.OPENCLOUD_TEST_PATH+'/.api-'+Date.now();
 const auth='Basic '+Buffer.from(env.OPENCLOUD_USERNAME+':'+env.OPENCLOUD_PASSWORD).toString('base64');
 for(const folder of [env.OPENCLOUD_TEST_PATH,path,path+'/nested']){
   const r=await fetch(space+folder,{method:'MKCOL',headers:{Authorization:auth},redirect:'error'});assert.ok([201,405].includes(r.status));await r.arrayBuffer();

@@ -1,0 +1,4 @@
+{
+  "$kind": "http-request", "order": 3000, "method": "GET", "url": "{{test_url}}/flat/note-0.txt", "headers": {},
+  "scripts": [{"type": "afterResponse", "language": "text/javascript", "code": "pm.test('TXT download is available',()=>pm.response.to.have.status(200));pm.test('Fixture bytes and validator are present',()=>{pm.expect(pm.response.text()).to.include('Synthetic stress note');pm.expect(pm.response.headers.get('etag')).to.match(/^\"[^\"]+\"$/);});"}]
+}

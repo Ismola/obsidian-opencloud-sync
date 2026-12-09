@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: STRESS_NOTES=5000 STRESS_CLIENTS=3 STRESS_REPORT=artifacts/stress-ci.json npm run test:stress
       - run: npm run build
       - run: node scripts/check-bundle.mjs
       - name: Publish matching manifest version

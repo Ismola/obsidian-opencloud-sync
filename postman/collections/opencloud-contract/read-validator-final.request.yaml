@@ -1,0 +1,4 @@
+{
+  "$kind": "http-request", "order": 12000, "method": "GET", "url": "{{test_url}}/validator-final.md", "headers": {},
+  "scripts": [{"type":"afterResponse","language":"text/javascript","code":"pm.test('Moved note is readable',()=>pm.response.to.have.status(200));pm.test('Moved bytes and read validator are correct',()=>{pm.expect(pm.response.text()).to.equal('Validator fixture\\n');pm.expect(pm.response.headers.get('etag')).to.match(/^\"[^\"]+\"$/);});console.log('Stage/read validator unchanged:',pm.collectionVariables.get('stagedValidator')===pm.response.headers.get('etag'));"}]
+}

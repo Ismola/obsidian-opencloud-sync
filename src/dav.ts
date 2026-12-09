@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { RemoteEntry, Settings, TransferRequest, TransferResponse, Transport } from './types';
 import { INTERNAL, safePath } from './rules';
-import { arrayBuffer, sleep, SyncStoppedError } from './util';
+import { arrayBuffer, bytesEqual, SyncStoppedError } from './util';
 
 const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
@@ -11,6 +11,8 @@ export class DavError extends Error { constructor(public status:number){super(`O
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
   private auth: string; private ensured=new Set<string>();
+  private ensuring=new Map<string,Promise<void>>();
+  private retryAt=0;
   private cancellation=new AbortController();
   constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{}) {
     const origin=new URL(settings.url);
@@ -24,6 +26,16 @@ export class DavClient {
   url(path:string):string {safePath(path,true);return this.root+'/'+path.split('/').map(encodeURIComponent).join('/');}
   resetMetrics():void {this.requests=0;this.bytes=0;}
   stop():void {this.cancellation.abort();}
+  private async wait(ms:number):Promise<void> {
+    if(this.cancellation.signal.aborted)throw new SyncStoppedError();
+    if(ms<=0)return;
+    const signal=this.cancellation.signal;
+    await new Promise<void>((resolve,reject)=>{
+      const done=()=>{globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve();};
+      const cancel=()=>{globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);reject(new SyncStoppedError());};
+      const timer=globalThis.setTimeout(done,ms);signal.addEventListener('abort',cancel,{once:true});
+    });
+  }
   private async transfer(request:TransferRequest):Promise<TransferResponse> {
     const signal=this.cancellation.signal;
     if(signal.aborted)return Promise.reject(new SyncStoppedError());
@@ -43,6 +55,7 @@ export class DavClient {
   private async send(request:TransferRequest):Promise<TransferResponse> {
     for(let attempt=0;;attempt++) {
       if(this.cancellation.signal.aborted)throw new SyncStoppedError();
+      await this.wait(this.retryAt-performance.now());
       this.requests++;this.tick();
       const response=await this.transfer(request);
       response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
@@ -50,7 +63,15 @@ export class DavClient {
       // A DELETE response can fail after the server already removed the file.
       // Retry through reconciliation and a fresh stat, never blindly at a path
       // another device may have recreated. OpenCloud can ignore DELETE If-Match.
-      if(request.method!=='DELETE'&&(response.status===429||response.status>=500)&&attempt<2) {await sleep(Math.min(5000,Number(response.headers['retry-after']||0)*1000||250*3**attempt));continue;}
+      if(response.status===429||response.status>=500) {
+        const hint=response.headers['retry-after'];
+        const requested=hint?(/^[\d.]+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now()):0;
+        const delay=Math.min(300000,Math.max(Number.isFinite(requested)?requested:0,250*3**attempt*(.8+Math.random()*.4)));
+        // Share the server cooldown with sibling workers and add jitter so
+        // reconnecting devices do not retry in lockstep. Pause remains immediate.
+        this.retryAt=Math.max(this.retryAt,performance.now()+delay);
+        if(request.method!=='DELETE'&&attempt<2)continue;
+      }
       return response;
     }
   }
@@ -62,9 +83,18 @@ export class DavClient {
   }
   async ensureDirectory(path:string):Promise<void> {
     safePath(path,true);if(this.ensured.has(path))return;
+    const pending=this.ensuring.get(path);if(pending)return pending;
+    const create=(async()=>{
+      const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
+      if(path){await this.ensureDirectory(parent);const response=await this.request('MKCOL',path);if(![201,405].includes(response.status))throw new DavError(response.status);}
+      this.ensured.add(path);
+    })();
+    this.ensuring.set(path,create);
+    try{await create;}finally{this.ensuring.delete(path);}
+  }
+  forgetParent(path:string):void {
     const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
-    if(path) {await this.ensureDirectory(parent);const response=await this.request('MKCOL',path);if(![201,405].includes(response.status))throw new DavError(response.status);}
-    this.ensured.add(path);
+    if(parent)for(const directory of this.ensured)if(directory===parent||directory.startsWith(parent+'/'))this.ensured.delete(directory);
   }
   private parse(response:TransferResponse, directory:string):RemoteEntry[] {
     const xml=new TextDecoder().decode(response.data);
@@ -72,15 +102,14 @@ export class DavClient {
     const document=parser.parse(xml) as {multistatus?:{response?:unknown[]|unknown}};
     const responses=items(document.multistatus?.response) as Record<string,unknown>[];
     if(!responses.length)throw new Error('Empty WebDAV listing; synchronization stopped.');
-    const base=new URL(this.root).pathname;
+    const root=new URL(this.root);const base=root.pathname;const decodedBase=decodeURIComponent(base);
     const seen=new Set<string>();const result:RemoteEntry[]=[];
     for(const r of responses) {
       if(typeof r.href!=='string')throw new Error('Missing WebDAV resource path.');
       const href=new URL(decodeXml(r.href),this.root+'/');
-      if(href.origin!==new URL(this.root).origin)throw new Error('WebDAV returned a different server.');
+      if(href.origin!==root.origin)throw new Error('WebDAV returned a different server.');
       let decoded:string;
       try{decoded=decodeURIComponent(href.pathname);}catch{throw new Error('Invalid encoded WebDAV path.');}
-      const decodedBase=decodeURIComponent(base);
       if(decoded!==decodedBase && decoded!==decodedBase+'/' && !decoded.startsWith(decodedBase+'/'))throw new Error('WebDAV returned a path outside the selected folder.');
       const path=decoded.slice(decodedBase.length).replace(/^\/+|\/+$/g,'');safePath(path,true);
       if(path!==directory && (path.includes('/')?path.slice(0,path.lastIndexOf('/')):'')!==directory)throw new Error('WebDAV listing escaped the requested directory.');
@@ -88,10 +117,11 @@ export class DavClient {
       const successful=items(r.propstat as Record<string,unknown>|Record<string,unknown>[]).filter(s=>typeof s.status==='string'&&/\s200\s/.test(s.status));
       const prop=Object.assign({},...successful.map(s=>s.prop)) as Record<string,unknown>;
       if(typeof prop.getetag!=='string'||!prop.getetag)throw new Error('Missing ETag or incomplete WebDAV listing.');
-      if(!/^"[^"\r\n]*"$/.test(decodeXml(prop.getetag)))throw new Error('The server must provide strong, quoted ETags.');
+      const etag=decodeXml(prop.getetag);
+      if(!/^"[^"\r\n]*"$/.test(etag))throw new Error('The server must provide strong, quoted ETags.');
       const type=prop.resourcetype;
       const isDirectory=!!type&&typeof type==='object'&&'collection' in type;
-      result.push({path,etag:decodeXml(prop.getetag),directory:isDirectory,size:Number(prop.getcontentlength||0)});
+      result.push({path,etag,directory:isDirectory,size:Number(prop.getcontentlength||0)});
       if(isDirectory)this.ensured.add(path);
     }
     if(!result.some(entry=>entry.path===directory))throw new Error('Incomplete WebDAV listing.');
@@ -111,16 +141,17 @@ export class DavClient {
   async download(path:string,etag:string):Promise<Uint8Array> {
     const response=await this.request('GET',path,{'If-Match':etag});
     if(response.status!==200)throw new DavError(response.status);
+    if(!response.headers.etag)throw new Error('OpenCloud returned a file without an ETag. Its version cannot be verified.');
     // Some WebDAV frontends ignore GET conditions: verify the returned validator.
     if(response.headers.etag!==etag)throw new DavError(412);
     return new Uint8Array(response.data);
   }
-  async upload(path:string,data:Uint8Array,etag?:string):Promise<RemoteEntry> {
+  async upload(path:string,data:Uint8Array,etag?:string,allowVerificationDownload=true):Promise<RemoteEntry> {
     safePath(path);await this.ensureDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');
     if(etag) {
       const response=await this.request('PUT',path,{'If-Match':etag,'Content-Type':'application/octet-stream'},arrayBuffer(data));
       if(![200,201,204].includes(response.status))throw new DavError(response.status);
-      if(response.headers.etag)return {path,etag:response.headers.etag,directory:false,size:data.length};
+      if(response.headers.etag&&/^"[^"\r\n]*"$/.test(response.headers.etag))return {path,etag:response.headers.etag,directory:false,size:data.length};
     } else {
       // OpenCloud can ignore If-None-Match on PUT. Stage then MOVE with
       // Overwrite: F, which atomically refuses an already-created target.
@@ -133,9 +164,14 @@ export class DavClient {
         await this.request('DELETE',staging).catch(()=>undefined);
         throw new DavError(moved.status);
       }
-      if(moved.headers.etag)return {path,etag:moved.headers.etag,directory:false,size:data.length};
+      if(moved.headers.etag&&/^"[^"\r\n]*"$/.test(moved.headers.etag))return {path,etag:moved.headers.etag,directory:false,size:data.length};
     }
+    // A stat after PUT/MOVE can already describe another client's later edit.
+    // Without a validator on the write response, verify bytes under that ETag
+    // before binding it to our uploaded content in the synchronization baseline.
     const metadata=await this.stat(path);if(!metadata||metadata.directory)throw new Error('Uploaded file metadata is unavailable.');
+    if(!allowVerificationDownload)throw new Error('Upload response has no strong ETag. Verification downloads are disabled for this upload-only file.');
+    if(!bytesEqual(await this.download(path,metadata.etag),data))throw new DavError(412);
     return metadata;
   }
   async remove(path:string,etag:string):Promise<void> {

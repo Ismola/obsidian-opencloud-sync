@@ -17,7 +17,9 @@ export default class OpenCloudSync extends Plugin {
   private renderTimer:number|undefined;private lastEvent='';private stopping=false;
   private saved:State|undefined;private writeQueue:Promise<void>=Promise.resolve();
   private configuration:Promise<void>=Promise.resolve();private generation=0;
+  private failures=0;
   private get statePath():string{return normalizePath((this.manifest.dir??this.app.vault.configDir+'/plugins/'+this.manifest.id)+'/state-v1.json');}
+  private get pendingPath():string{return this.statePath.replace(/\.json$/,'.pending.json');}
   async onload():Promise<void> {
     const savedSettings=await this.loadData() as Partial<Settings>|null;
     this.settings={...structuredClone(DEFAULTS),...savedSettings};
@@ -50,6 +52,7 @@ export default class OpenCloudSync extends Plugin {
     });
     this.registerDomEvent(document,'visibilitychange',()=>{if(!document.hidden)void this.syncNow();});
     this.registerDomEvent(window,'online',()=>void this.syncNow());
+    this.registerDomEvent(window,'offline',()=>void this.syncNow());
   }
   private showError(error:unknown):void {
     this.progress={...this.progress,phase:'error',error:error instanceof Error?error.message:'Synchronization failed.'};this.update(this.progress);
@@ -59,6 +62,12 @@ export default class OpenCloudSync extends Plugin {
       if(!await this.app.vault.adapter.exists(this.statePath))return undefined;
       const state=JSON.parse(await this.app.vault.adapter.read(this.statePath)) as State;
       if(state.version!==1||typeof state.target!=='string'||!state.baselines||!state.directories||!state.conflicts)throw new Error('Invalid state cache.');
+      try {
+        if(await this.app.vault.adapter.exists(this.pendingPath)){
+          const pending=JSON.parse(await this.app.vault.adapter.read(this.pendingPath)) as {target:string;paths:string[]};
+          if(pending.target===state.target&&Array.isArray(pending.paths)&&pending.paths.every(path=>typeof path==='string'))state.pendingPaths=[...new Set([...(state.pendingPaths??[]),...pending.paths])];
+        }
+      }catch{new Notice('OpenCloud Sync will recover pending work from local file changes.');}
       return state;
     } catch {
       new Notice('OpenCloud Sync will rebuild its cache and preserve differing files as conflicts.');return undefined;
@@ -66,11 +75,21 @@ export default class OpenCloudSync extends Plugin {
   }
   private persist(state:State):Promise<void> {
     const snapshot=JSON.stringify(state);
-    const task=this.writeQueue.catch(()=>undefined).then(()=>this.app.vault.adapter.write(this.statePath,snapshot));
+    const pending=JSON.stringify({target:state.target,paths:state.pendingPaths??[]});
+    const task=this.writeQueue.catch(()=>undefined).then(async()=>{
+      await this.app.vault.adapter.write(this.statePath,snapshot);
+      await this.app.vault.adapter.write(this.pendingPath,pending);
+    });
+    this.writeQueue=task;return task;
+  }
+  private persistQueue(target:string,paths:string[]):Promise<void>{
+    const pending=JSON.stringify({target,paths});
+    const task=this.writeQueue.catch(()=>undefined).then(()=>this.app.vault.adapter.write(this.pendingPath,pending));
     this.writeQueue=task;return task;
   }
   private async start():Promise<void> {
     const generation=++this.generation;
+    this.failures=0;
     this.stopping=false;
     if(!this.settings.enabled){this.update({...idleProgress(),phase:'paused'});return;}
     const token=this.app.secretStorage.getSecret(this.settings.secretName);
@@ -81,15 +100,15 @@ export default class OpenCloudSync extends Plugin {
     this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
       const response=await requestUrl({...request,throw:false});
       return {status:response.status,headers:response.headers,data:response.arrayBuffer};
-    },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path));
+    },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path),(target,paths)=>this.persistQueue(target,paths));
     this.explorer?.configure();
     this.armPoll();void this.syncNow();
   }
   private armPoll():void {
     if(this.timer!==undefined)window.clearTimeout(this.timer);
-    if(this.stopping||!this.settings.enabled)return;
-    const delay=this.progress.phase==='error'?Math.max(10000,this.settings.pollSeconds*1000):this.settings.pollSeconds*1000;
-    this.timer=window.setTimeout(()=>{void this.syncNow().finally(()=>this.armPoll());},delay);
+    if(this.stopping||!this.settings.enabled||navigator.onLine===false)return;
+    const delay=this.progress.phase==='error'?Math.min(60000,Math.max(10000,this.settings.pollSeconds*1000)*2**Math.max(0,this.failures-1)*(.9+Math.random()*.2)):this.settings.pollSeconds*1000;
+    this.timer=window.setTimeout(()=>void this.syncNow(),delay);
   }
   private changed(path:string):void {
     this.explorer?.changed(path);
@@ -100,7 +119,19 @@ export default class OpenCloudSync extends Plugin {
   }
   async syncNow():Promise<void> {
     if(this.stopping||!this.settings.enabled||!this.engine)return;
-    try {await this.engine.sync();}catch(error){this.showError(error);}
+    if(navigator.onLine===false){
+      this.showError(new Error('Offline. Local changes are queued until the connection returns.'));
+      try{await this.engine.checkpoint();}catch(error){this.showError(error);}
+      this.armPoll();return;
+    }
+    const engine=this.engine;const alreadyRunning=engine.running;
+    try {await engine.sync();}catch(error){this.showError(error);}
+    finally {
+      if(engine===this.engine&&!this.stopping){
+        if(!alreadyRunning)this.failures=engine.progress.phase==='error'?Math.min(6,this.failures+1):0;
+        this.armPoll();
+      }
+    }
   }
   private update(progress:Progress):void {
     this.progress=progress;
@@ -145,7 +176,7 @@ export default class OpenCloudSync extends Plugin {
     this.stopping=true;this.generation++;
     if(this.timer!==undefined)window.clearTimeout(this.timer);
     if(this.debounce!==undefined)window.clearTimeout(this.debounce);
-    this.engine?.stop();await this.engine?.flush();await this.writeQueue.catch(()=>undefined);
+    this.engine?.stop();await this.engine?.flush();await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
   }
   onunload():void {
     this.stopping=true;if(this.timer!==undefined)window.clearTimeout(this.timer);if(this.debounce!==undefined)window.clearTimeout(this.debounce);

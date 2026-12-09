@@ -30,6 +30,7 @@ export interface State {
   capabilities: boolean; lastSuccess: number;
   discovery?: Discovery;
   conflictCleanupVersion?:1; resolvedCopies?:string[];
+  pendingPaths?:string[];
 }
 export function emptyState(target: string): State {
   return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0,conflictCleanupVersion:1,resolvedCopies:[]};
@@ -45,7 +46,7 @@ export interface TransferResponse { status: number; headers: Record<string, stri
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
 export type Transport = (request: TransferRequest) => Promise<TransferResponse>;
 export interface Progress {
-  phase: 'paused' | 'idle' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
+  phase: 'paused' | 'idle' | 'retrying' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
   current: string; done: number; total: number; uploads: number; downloads: number;
   requests: number; bytes: number; elapsedMs: number; lastSuccess: number;
   conflicts: number; error: string;

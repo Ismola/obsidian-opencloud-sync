@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.5",
-  "bundleSha256": "6546b38b1c526e5b80208395c9ce45e60d034e6803637f43187fa387dd34d375",
+  "pluginVersion": "0.1.6",
+  "bundleSha256": "2d87397eb279422d3b74a6d7fd22a875334f5b4d6e318e3c84bdf67377812a8c",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 13436
+      "elapsedMs": 7871
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2156
+      "elapsedMs": 2357
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 1262
+      "elapsedMs": 3022
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2309
+      "elapsedMs": 2299
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 2772
+      "elapsedMs": 2967
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2799
+      "elapsedMs": 2770
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -70,6 +70,19 @@
     {
       "name": "explorer_rename_updates_without_duplicate_icons",
       "passed": true
+    },
+    {
+      "name": "offline_edits_queue_without_nas_requests",
+      "passed": true
+    },
+    {
+      "name": "small_offline_queue_survives_plugin_reload_without_rewriting_cache",
+      "passed": true
+    },
+    {
+      "name": "online_event_automatically_resumes_queued_edits",
+      "passed": true,
+      "elapsedMs": 2782
     },
     {
       "name": "dashboard_layout",

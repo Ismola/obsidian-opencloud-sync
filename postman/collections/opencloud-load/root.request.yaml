@@ -1,0 +1,6 @@
+{
+  "$kind": "http-request", "order": 1000, "method": "PROPFIND", "url": "{{test_url}}/",
+  "headers": {"Depth": "0", "Content-Type": "application/xml"},
+  "body": {"type": "xml", "content": "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/></d:prop></d:propfind>"},
+  "scripts": [{"type": "afterResponse", "language": "text/javascript", "code": "pm.test('Root metadata is available',()=>pm.response.to.have.status(207));pm.test('Root validator exists',()=>pm.expect(pm.response.text()).to.match(/getetag/));"}]
+}

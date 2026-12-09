@@ -149,6 +149,15 @@ The default remote check interval is **2 seconds**, local edit delay **600 ms**,
 and maximum concurrent operations **4**. These can be changed in settings.
 
 - An unchanged warm tree performs **one `PROPFIND Depth: 0`**.
+- Concurrent `409`/`412` responses refresh only the affected file, preserving
+  other directory caches. After three attempts, a still-changing file stays
+  queued while other transfers continue. The dashboard shows pending retries.
+- Identical concurrent edits and lost upload acknowledgements converge without
+  creating false conflict copies. Different contents still require resolution.
+- Remote-only edits reuse the cached local hash and need two verification reads
+  instead of four. Local edit events still force hashing even if metadata matches.
+- Folder creation is shared between concurrent workers. Server cooldowns are
+  shared too; Pause interrupts retry waits immediately.
 - Changed directory ETags guide bounded traversal into modified branches only.
 - Local events and a startup stat comparison find edits; unchanged idle checks
   do not read or hash all notes, or rewrite the full state file.
@@ -168,10 +177,20 @@ and maximum concurrent operations **4**. These can be changed in settings.
   the server itself has not indexed.
 - Mobile operating systems suspend background apps. Synchronization runs while
   Obsidian is active, and resumes checks on returning to the app or reconnecting.
+- When the browser reports offline, no NAS checks are sent. Pending paths are
+  saved in a small separate queue without rewriting the full cache. Reconnecting
+  wakes the existing engine; pending work also survives plugin reloads.
+- Repeated connection failures back off from about 10 to 60 seconds with jitter.
+  Going online or returning to Obsidian triggers an immediate check.
 
 Observed measurements and test scope are recorded in
 [the test report](docs/TESTING.md). Narrow desktop screenshots are not evidence
 of Android or iOS hardware testing.
+
+The [large-vault and multi-client report](docs/PERFORMANCE.md) compares 0.1.5
+with 0.1.6, including 50,000 synthetic notes across six clients and 3,000 real
+NAS notes across three engine clients. It also records the remaining cost of
+large flat-folder listings rather than treating synthetic timings as NAS speed.
 
 ## Privacy and network use
 

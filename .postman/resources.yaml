@@ -1,2 +1,6 @@
+localResources:
+  collections:
+    - ../postman/collections/opencloud-contract
+    - ../postman/collections/opencloud-load
 workspace:
   id: ''

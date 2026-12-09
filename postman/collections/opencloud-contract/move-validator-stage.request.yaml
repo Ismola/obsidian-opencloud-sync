@@ -1,0 +1,5 @@
+{
+  "$kind": "http-request", "order": 11000, "method": "MOVE", "url": "{{test_url}}/validator-stage.md",
+  "headers": {"Destination":"{{test_url}}/validator-final.md","Overwrite":"F"},
+  "scripts": [{"type":"afterResponse","language":"text/javascript","code":"pm.test('Safe staged creation accepted',()=>pm.expect([201,204]).to.include(pm.response.code));const tag=pm.response.headers.get('etag')||'';pm.collectionVariables.set('movedValidator',tag);console.log('MOVE validator present:',Boolean(tag));pm.test('Move validator is strong when provided',()=>{if(tag)pm.expect(tag).to.match(/^\"[^\"]+\"$/);});"}]
+}

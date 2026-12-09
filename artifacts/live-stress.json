@@ -1,0 +1,397 @@
+{
+  "version": "0.1.6",
+  "date": "2026-12-09T04:26:07.118Z",
+  "target": "Real OpenCloud NAS, one isolated development folder; three independent engine clients with in-memory local vaults",
+  "notes": 3000,
+  "ignoredFiles": 600,
+  "clients": 3,
+  "maxInFlight": 12,
+  "measurements": [
+    {
+      "name": "initial_three_clients",
+      "elapsedMs": 386694,
+      "requests": [
+        3113,
+        3113,
+        3113
+      ],
+      "localReads": [
+        3000,
+        3000,
+        3000
+      ],
+      "nasRequests": 9339,
+      "p50Ms": 410,
+      "p95Ms": 667,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "settle_after_initial_capability_probes",
+      "elapsedMs": 2554,
+      "requests": [
+        1,
+        1,
+        2
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 4,
+      "p50Ms": 452,
+      "p95Ms": 2050,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_0",
+      "elapsedMs": 356,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 3,
+      "p50Ms": 353,
+      "p95Ms": 354,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_1",
+      "elapsedMs": 1342,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 3,
+      "p50Ms": 1328,
+      "p95Ms": 1341,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_2",
+      "elapsedMs": 398,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 3,
+      "p50Ms": 396,
+      "p95Ms": 397,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "thirty_concurrent_distinct_edits",
+      "elapsedMs": 2996,
+      "requests": [
+        11,
+        11,
+        11
+      ],
+      "localReads": [
+        30,
+        30,
+        30
+      ],
+      "nasRequests": 33,
+      "p50Ms": 502,
+      "p95Ms": 2335,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "converge_distinct_edits",
+      "elapsedMs": 11090,
+      "requests": [
+        52,
+        52,
+        52
+      ],
+      "localReads": [
+        40,
+        40,
+        40
+      ],
+      "nasRequests": 156,
+      "p50Ms": 430,
+      "p95Ms": 1845,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "one_offline_client",
+      "elapsedMs": 987,
+      "requests": [
+        2,
+        1,
+        1
+      ],
+      "localReads": [
+        3,
+        0,
+        0
+      ],
+      "nasRequests": 3,
+      "p50Ms": 348,
+      "p95Ms": 623,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 1
+    },
+    {
+      "name": "reconnect_after_process_restart",
+      "elapsedMs": 3681,
+      "requests": [
+        3,
+        4,
+        6
+      ],
+      "localReads": [
+        0,
+        2,
+        5
+      ],
+      "nasRequests": 13,
+      "p50Ms": 401,
+      "p95Ms": 2082,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "converge_reconnected_clients",
+      "elapsedMs": 3774,
+      "requests": [
+        4,
+        4,
+        3
+      ],
+      "localReads": [
+        2,
+        2,
+        0
+      ],
+      "nasRequests": 11,
+      "p50Ms": 394,
+      "p95Ms": 2132,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "identical_simultaneous_edit",
+      "elapsedMs": 1616,
+      "requests": [
+        4,
+        2,
+        4
+      ],
+      "localReads": [
+        4,
+        3,
+        4
+      ],
+      "nasRequests": 10,
+      "p50Ms": 396,
+      "p95Ms": 400,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "reconcile_identical_edit",
+      "elapsedMs": 2855,
+      "requests": [
+        3,
+        3,
+        3
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 9,
+      "p50Ms": 521,
+      "p95Ms": 1931,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "lost_response_after_real_accepted_put",
+      "elapsedMs": 759,
+      "requests": [
+        2,
+        0,
+        0
+      ],
+      "localReads": [
+        2,
+        0,
+        0
+      ],
+      "nasRequests": 2,
+      "p50Ms": 408,
+      "p95Ms": 408,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 1
+    },
+    {
+      "name": "recover_lost_response_and_restart",
+      "elapsedMs": 4140,
+      "requests": [
+        7,
+        4,
+        4
+      ],
+      "localReads": [
+        4,
+        2,
+        2
+      ],
+      "nasRequests": 15,
+      "p50Ms": 385,
+      "p95Ms": 1859,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "differing_simultaneous_edits",
+      "elapsedMs": 1274,
+      "requests": [
+        4,
+        2,
+        0
+      ],
+      "localReads": [
+        3,
+        3,
+        0
+      ],
+      "nasRequests": 6,
+      "p50Ms": 308,
+      "p95Ms": 344,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "preserve_real_conflict",
+      "elapsedMs": 2765,
+      "requests": [
+        3,
+        3,
+        4
+      ],
+      "localReads": [
+        0,
+        0,
+        2
+      ],
+      "nasRequests": 10,
+      "p50Ms": 420,
+      "p95Ms": 1452,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "forty_remote_deletions",
+      "elapsedMs": 20263,
+      "requests": [
+        82,
+        82,
+        82
+      ],
+      "localReads": [
+        40,
+        40,
+        40
+      ],
+      "nasRequests": 246,
+      "p50Ms": 484,
+      "p95Ms": 2059,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "synthetic_rate_limit_and_503_on_real_transport",
+      "elapsedMs": 1513,
+      "requests": [
+        3,
+        0,
+        0
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 1,
+      "p50Ms": 432,
+      "p95Ms": 432,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    },
+    {
+      "name": "final_warm_idle",
+      "elapsedMs": 511,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0
+      ],
+      "nasRequests": 3,
+      "p50Ms": 308,
+      "p95Ms": 510,
+      "nas5xx": 0,
+      "recoveries": 0,
+      "errors": 0
+    }
+  ],
+  "passed": true,
+  "limitations": [
+    "Network outage, dropped acknowledgements, 429 and 503 are injected per client; accepted writes and normal requests target the real NAS.",
+    "Engine clients are not physical mobile devices or three Obsidian UI instances.",
+    "Timings include shared network, NAS and local fixture overhead; they do not establish maximum NAS capacity."
+  ]
+}

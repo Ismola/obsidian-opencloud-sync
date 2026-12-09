@@ -12,7 +12,7 @@ process.loadEnvFile('.env');
 const requireEnv=(name:string):string=>{const value=process.env[name];if(!value)throw new Error(`Missing ${name} in local .env`);return value;};
 const testPrefix=requireEnv('OPENCLOUD_TEST_PATH');
 assert.ok(testPrefix.startsWith('/OpenCloud-Sync-Development-Test'),'Use the dedicated development test folder.');
-const run='engine-'+Date.now();
+const run='.engine-'+Date.now();
 const config:Settings={...structuredClone(DEFAULTS),enabled:true,url:requireEnv('OPENCLOUD_URL'),spaceId:requireEnv('OPENCLOUD_SPACE_ID'),username:requireEnv('OPENCLOUD_USERNAME'),remotePath:testPrefix+'/'+run};
 const password=requireEnv('OPENCLOUD_PASSWORD');
 const auth='Basic '+Buffer.from(config.username+':'+password).toString('base64');

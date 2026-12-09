@@ -12,18 +12,21 @@ export class SyncEngine {
   readonly state:State;readonly client:DavClient;readonly tree:RemoteTree;readonly rules:Rules;
   progress:Progress=idleProgress();
   private dirty=new Map<string,number>();private sequence=0;private initialized=false;
+  private localDirty=new Set<string>();
   private transferring=new Set<string>();
+  private recheck=new Set<string>();
   private active:Promise<void>|null=null;private disposed=false;private started=0;
   constructor(readonly settings:Settings,password:string,private local:LocalVault,transport:Transport,
     saved:State|undefined,private persist:(state:State)=>Promise<void>,private notify:(progress:Progress)=>void=()=>{},
-    private fileChanged:(path:string)=>void=()=>{}) {
+    private fileChanged:(path:string)=>void=()=>{},private persistQueue?:(target:string,paths:string[])=>Promise<void>) {
     this.rules=new Rules(settings.rules,local.excludedPrefixes??[]);
     this.state=saved?.version===1&&saved.target===targetKey(settings)?saved:emptyState(targetKey(settings));
     this.client=new DavClient(settings,password,transport,()=>this.emit());
     this.tree=new RemoteTree(this.client,this.state,this.rules);
     this.progress.lastSuccess=this.state.lastSuccess;
+    for(const path of this.state.pendingPaths??[])this.mark(path);
   }
-  mark(path:string):void {safePath(path);if(this.rules.mode(path)!=='ignore'){this.dirty.set(path,++this.sequence);this.fileChanged(path);}}
+  mark(path:string,localChange=true):void {safePath(path);if(this.rules.mode(path)!=='ignore'){this.dirty.set(path,++this.sequence);if(localChange)this.localDirty.add(path);this.fileChanged(path);}}
   fileStatus(entry:LocalEntry):FileSyncStatus {
     const path=entry.path;
     if(!this.rules.download(path)&&!this.rules.upload(path,entry.embedded))return 'excluded';
@@ -49,9 +52,9 @@ export class SyncEngine {
       present.add(file.path);const base=this.state.baselines[file.path];
       if((this.rules.download(file.path)||this.rules.upload(file.path,file.embedded))&&(!base||base.mtime!==file.mtime||base.size!==file.size))this.mark(file.path);
     }
-    for(const path of Object.keys(this.state.baselines))if(!present.has(path)||!this.tree.files.has(path))this.mark(path);
+    for(const path of Object.keys(this.state.baselines))if(!present.has(path)||!this.tree.files.has(path))this.mark(path,false);
     // Resume remote files whose previous download failed before a restart.
-    for(const [path,remote] of this.tree.files)if(this.rules.download(path)&&this.state.baselines[path]?.etag!==remote.etag)this.mark(path);
+    for(const [path,remote] of this.tree.files)if(this.rules.download(path)&&this.state.baselines[path]?.etag!==remote.etag)this.mark(path,false);
     this.initialized=true;
   }
   sync():Promise<void> {
@@ -63,9 +66,10 @@ export class SyncEngine {
   get running():boolean{return this.active!==null;}
   get pending():number{return this.dirty.size;}
   async flush():Promise<void>{await this.active;}
+  async checkpoint():Promise<void>{if(this.dirty.size){if(this.persistQueue)await this.persistQueue(this.state.target,[...this.dirty.keys()]);else await this.save();}}
   private async cycle():Promise<void> {
     this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
-    let needsSave=!this.initialized;
+    let needsSave=!this.initialized||this.dirty.size>0;
     let lastCheckpoint=0;
     try {
       await this.initialize();
@@ -81,7 +85,7 @@ export class SyncEngine {
         complete=scan.complete;needsSave ||= scan.checkpoint;
         this.progress.scanComplete=complete;this.progress.foldersPending=this.state.discovery?.pending.length??0;
         this.progress.discovered=this.tree.files.size;
-        for(const path of scan.changed)this.mark(path);
+        for(const path of scan.changed)this.mark(path,false);
         const jobs=[...this.dirty.entries()];this.progress.total+=jobs.length;
         needsSave ||= jobs.length>0;
         // Only complete discovery can authorize any deletion, including local
@@ -94,23 +98,33 @@ export class SyncEngine {
         await parallel(jobs,this.settings.concurrency,async([path,revision])=>{
           if(this.disposed)throw new SyncStoppedError();
           try {
-            if(await this.reconcile(path,complete)===false){this.progress.total--;return;}
-            if(this.dirty.get(path)===revision)this.dirty.delete(path);this.fileChanged(path);this.progress.done++;this.emit();
-          } catch(error){if(error instanceof DavError&&[409,412].includes(error.status))this.tree.invalidate();throw error;}
+            let reconciled:void|false=undefined;
+            for(let attempt=0;attempt<3;attempt++)try{reconciled=await this.reconcile(path,complete);break;}catch(error){
+              if(!(error instanceof DavError)||![409,412].includes(error.status))throw error;
+              // A hot file must not cancel unrelated transfers or lose the
+              // cache. Refresh a bounded number of times, then retain its job
+              // for the next normal poll and for recovery after a restart.
+              this.recheck.add(path);if(error.status===409)this.client.forgetParent(path);
+              if(attempt===2){this.fileChanged(path);return;}
+            }
+            if(reconciled===false){this.progress.total--;return;}
+            if(this.dirty.get(path)===revision){this.dirty.delete(path);this.localDirty.delete(path);}this.fileChanged(path);this.progress.done++;this.emit();
+          } catch(error){if(error instanceof DavError&&[409,412].includes(error.status))this.recheck.add(path);throw error;}
         });
         if(!complete&&needsSave&&(!lastCheckpoint||performance.now()-lastCheckpoint>=5000)) {
-          await this.persist(this.state);needsSave=false;lastCheckpoint=performance.now();
+          await this.save();needsSave=false;lastCheckpoint=performance.now();
         }
       } while(!complete);
       if(this.disposed)throw new SyncStoppedError();
-      this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;
-      this.progress.phase='idle';this.progress.current='';this.progress.error='';
+      if(!this.dirty.size){this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;}
+      this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.progress.error='';
     } catch(error) {
       this.progress.phase=error instanceof SyncStoppedError?'paused':'error';this.progress.error=error instanceof SyncStoppedError?'':error instanceof Error?error.message:'Synchronization failed.';
-    } finally {if(needsSave)await this.persist(this.state);this.emit();}
+    } finally {if(needsSave)await this.save();this.emit();}
   }
+  private async save():Promise<void>{this.state.pendingPaths=[...this.dirty.keys()];await this.persist(this.state);}
   private async currentHash(path:string,entry:LocalEntry,base?:Baseline):Promise<string> {
-    if(base&&base.mtime===entry.mtime&&base.size===entry.size&&!this.dirty.has(path))return base.hash;
+    if(base&&base.mtime===entry.mtime&&base.size===entry.size&&!this.localDirty.has(path))return base.hash;
     return hash(await this.local.read(path));
   }
   private async baseline(path:string,contentHash:string,etag:string):Promise<void> {
@@ -134,10 +148,11 @@ export class SyncEngine {
     // Upload-only NAS assets are deliberately absent from the global index.
     // Probe only a local file that may actually need uploading. During partial
     // discovery, a missing cached path is not evidence of remote absence.
-    if(local&&(!remote&&(!discoveryComplete||mode==='upload'||base))) {
+    if(this.recheck.has(path)||(local&&(!remote&&(!discoveryComplete||mode==='upload'||base)))) {
       const metadata=await this.client.stat(path);
       if(metadata?.directory)throw new Error('A remote folder occupies the path of a local file.');
-      remote=metadata??undefined;if(remote)this.tree.record(remote);
+      remote=metadata??undefined;if(remote)this.tree.record(remote);else this.tree.files.delete(path);
+      this.recheck.delete(path);
     }
     if(!discoveryComplete&&!remote&&base&&this.settings.syncDeletions)return false;
     if(this.state.conflicts[path])return;
@@ -171,7 +186,18 @@ export class SyncEngine {
       return;
     }
     const localChanged=localHash!==base.hash;const remoteChanged=remote.etag!==base.etag;
-    if(localChanged&&remoteChanged){await this.conflict(path,localHash,remote.etag,canDownload);return;}
+    if(localChanged&&remoteChanged){
+      if(canDownload){
+        const content=await this.client.download(path,remote.etag);
+        if(await hash(content)===localHash){
+          // Lost acknowledgements and identical edits are already converged.
+          // Verify local content again: an editor may have changed it during GET.
+          if(await hash(await this.local.read(path))!==localHash){this.mark(path);return;}
+          await this.baseline(path,localHash,remote.etag);
+        }else await this.conflict(path,localHash,remote.etag,true,content);
+      }else await this.conflict(path,localHash,remote.etag,false);
+      return;
+    }
     if(remoteChanged) {if(canDownload)await this.pull(path,remote.etag,localHash);else if(canUpload)await this.conflict(path,localHash,remote.etag,false);return;}
     if(localChanged&&canUpload){await this.push(path,localHash,remote.etag);return;}
     // Refresh changed local timestamps without re-reading them on the next poll.
@@ -184,7 +210,7 @@ export class SyncEngine {
   private async pushInternal(path:string,expectedHash:string,etag?:string):Promise<void> {
     this.progress.phase='uploading';this.progress.current=path;this.emit();
     const content=await this.local.read(path);if(await hash(content)!==expectedHash){this.mark(path);return;}
-    const uploaded=await this.client.upload(path,content,etag);this.tree.record(uploaded);
+    const uploaded=await this.client.upload(path,content,etag,this.rules.download(path));this.tree.record(uploaded);
     // A newer local edit must remain queued, even if it occurred during PUT.
     const current=await this.local.stat(path);
     if(current&&await hash(await this.local.read(path))===expectedHash)await this.baseline(path,expectedHash,uploaded.etag);
@@ -198,11 +224,11 @@ export class SyncEngine {
   private async pullInternal(path:string,etag:string,expectedLocalHash:string|null):Promise<void> {
     this.progress.phase='downloading';this.progress.current=path;this.emit();
     const content=await this.client.download(path,etag);const current=await this.local.stat(path);
-    if((expectedLocalHash===null&&current)||(expectedLocalHash!==null&&(!current||await hash(await this.local.read(path))!==expectedLocalHash))) {
-      await this.conflict(path,current?await hash(await this.local.read(path)):'',etag,true,content);return;
-    }
     const expected=current?await this.local.read(path):null;
-    if(expected&&await hash(expected)!==expectedLocalHash){this.mark(path);return;}
+    const actualHash=expected?await hash(expected):null;
+    if((expectedLocalHash===null&&current)||(expectedLocalHash!==null&&actualHash!==expectedLocalHash)) {
+      await this.conflict(path,actualHash??'',etag,true,content);return;
+    }
     if(this.disposed)throw new SyncStoppedError();
     await this.local.write(path,content,expected);
     const receivedHash=await hash(content);
@@ -243,24 +269,24 @@ export class SyncEngine {
       await this.pull(path,remote.etag,local?localHash:null);
     }
     if(this.state.conflicts[path]) {
-      await this.persist(this.state);this.emit();
+      await this.save();this.emit();
       throw new Error('The note changed during resolution. Review the conflict again.');
     }
     if(conflict.copyPath)(this.state.resolvedCopies??=[]).push(conflict.copyPath);
     // Persist the successful resolution before deleting its auxiliary copy;
     // the queued cleanup can resume after a crash or a local deletion error.
-    await this.persist(this.state);await this.cleanupConflicts();await this.persist(this.state);
-    this.progress.phase='idle';this.progress.current='';this.emit();
+    await this.save();await this.cleanupConflicts();await this.save();
+    this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();
   }
   async refreshConflict(path:string):Promise<void> {
     if(this.running)throw new Error('Wait for the current sync to finish.');
     const previous=this.state.conflicts[path];
     delete this.state.conflicts[path];this.mark(path);this.tree.invalidate();await this.sync();
-    if(this.progress.phase==='error'&&previous&&!this.state.conflicts[path]) {
-      this.state.conflicts[path]=previous;this.fileChanged(path);await this.persist(this.state);this.emit();
+    if((this.progress.phase==='error'||this.dirty.has(path))&&previous&&!this.state.conflicts[path]) {
+      this.state.conflicts[path]=previous;this.fileChanged(path);await this.save();this.emit();
     } else if(this.progress.phase!=='error') {
       if(previous?.copyPath)(this.state.resolvedCopies??=[]).push(previous.copyPath);
-      await this.persist(this.state);await this.cleanupConflicts();await this.persist(this.state);
+      await this.save();await this.cleanupConflicts();await this.save();
     }
   }
 }

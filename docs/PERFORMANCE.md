@@ -1,0 +1,140 @@
+# Large vaults, concurrent clients and recovery
+
+Measured 8–9 December 2026, using Node 24 and a real OpenCloud NAS over HTTPS.
+Only isolated development fixtures were mutated. New live fixtures are hidden so
+an existing Space-root sync does not import thousands of synthetic notes.
+
+## Reproduced problems and changes
+
+- A single stale write discarded every directory cache. Another client's change
+  could then force a complete traversal and reread tens of thousands of notes.
+  The engine now refreshes the affected path, retries up to three times, and keeps
+  a still-changing file queued without blocking unrelated transfers.
+- A PUT accepted before a connection failure produced a false conflict on retry.
+  Identical concurrent edits did too. When both sides changed, equal contents now
+  converge; different contents retain an explicit conflict and its remote copy.
+- A write without a response ETag could take another client's later ETag from a
+  follow-up stat and incorrectly mark different bytes synchronized. That fallback
+  now verifies bytes under the observed ETag. Upload-only files never perform this
+  verification download and require a strong write validator instead.
+- Parallel new uploads duplicated MKCOL calls. Workers now share creation promises.
+  A parent removed while a client was offline is refreshed and recreated when a
+  new local note needs it.
+- A remote-only edit caused four local reads. Separating local-event dirtiness
+  from remote discovery and removing a duplicate pre-write read reduces this to
+  two, preserving the atomic-write and post-write checks. Local events still force
+  hashing when timestamp and size happen to match.
+- Retry waits were not promptly cancellable and workers could ignore a sibling's
+  cooldown. Cooldowns now include jitter, respect Retry-After up to five minutes,
+  apply after the last failed retry too, and are interrupted by Pause. DELETE is
+  never blindly retried.
+- Pending paths now survive restarts. Known browser-offline state stops checks;
+  offline edits update a small queue instead of rewriting the entire cached tree.
+  Online/visibility events wake synchronization. Other connection failures back
+  off from approximately 10 to 60 seconds instead of polling at full speed.
+
+## Synthetic scale comparison
+
+Same workload: **50,000 MD/TXT notes**, **20,000 ignored PNG/PDF fixtures**, **six
+clients** with separate vaults and state. An indexed in-memory WebDAV generator
+avoids scanning the entire fake server for every folder. Production XML parsing,
+hashing and sync logic execute normally. Persistence measurements include the
+harness's snapshot clones and serialization; they are not actual disk timings.
+
+| Measurement, per client unless stated | 0.1.5 | 0.1.6 |
+| --- | ---: | ---: |
+| Warm unchanged requests | 1 | 1 |
+| Warm unchanged local reads / cache writes | 0 / 0 | 0 / 0 |
+| Local reads for 20 remote edits | 80 | 40 |
+| Largest request count to reconcile one collision | 254 | 3 |
+| Largest local-read count in that collision recovery | 50,000 | 0 |
+| Collision recovery elapsed time, two clients | 3.608 s | 0.712 s |
+| Initial download elapsed time, all six clients | 29.319 s | 26.790 s |
+
+The collision request reduction is **98.8%**. The initial timing difference is a
+single-run CPU observation, not a network-speed guarantee. The workload also
+checked distinct concurrent edits, one offline client, reconnection and preservation
+of different simultaneous versions. The generator, all vault copies and snapshot
+clones share one Node process, so its peak RSS does not represent one mobile client.
+
+Reports: [0.1.5 baseline](../artifacts/stress-0.1.5.json),
+[0.1.6 candidate](../artifacts/stress-current.json).
+CI runs a smaller **5,000-note, three-client** version on pushes and releases.
+
+## Real NAS workload
+
+Fixture: **3,000 notes**, including a flat directory with 1,000 notes, 100 smaller
+note directories, a large Markdown fixture, and **600 excluded images/PDFs**.
+Three independent engine clients ran against the same files, with a measured
+maximum of **12 concurrent HTTP requests**. Their local vault adapters were in
+memory; these were not three physical phones or three Obsidian UI windows.
+
+| Operation | Observed end-to-end duration |
+| --- | ---: |
+| Initial downloads to all three clients, 9,339 requests | 386.694 s |
+| Warm unchanged rounds, all three clients | 0.356–1.342 s |
+| Thirty distinct concurrent edits uploaded | 2.996 s |
+| Subsequent propagation of those edits to peers | 11.090 s |
+| Reconnection after an offline client's process restart | 3.681 s |
+| Following propagation to all peers | 3.774 s |
+| Lost response after accepted real PUT, then restart/recovery | 4.140 s |
+| Forty remote deletions propagated to all three clients | 20.263 s |
+| Final warm check, all three clients | 0.511 s |
+
+The final check used one request and zero local reads per client. No NAS 5xx
+responses occurred in this workload. Ignored attachments were not downloaded.
+Identical simultaneous edits converged without false conflicts; different edits
+retained both versions. Offline state, one lost response and 429/503 were injected
+by the per-client transport; accepted writes and normal requests reached the NAS.
+
+The fixture's initial seeding did encounter a real transport interruption; seeding
+resumed confirmed files rather than creating a second fixture. This is separate
+from the completed measured three-client run.
+
+Full results: [live-stress.json](../artifacts/live-stress.json).
+
+## Independent HTTP read-load check
+
+A saved Postman collection ran locally with **three read-only virtual users for
+one minute**, while the fixture was also being seeded by up to four writers.
+Each iteration checked root metadata, listed the 1,000-note flat folder and read
+a TXT note. **30 requests**, no transport errors and no failed assertions were
+recorded. Average response time was **5.068 s**, p95 **17.610 s**; the **p95 < 5 s
+gate failed**, while the error-rate gate passed. Exit code: **1**.
+
+This failed latency gate is retained, not relabeled as a pass. It measures that
+mixed workload and network path, not maximum NAS capacity. Large flat listings
+and network/server response time remain real limits; client caching helps warm
+checks but cannot eliminate the first directory listing or first note downloads.
+Full online cache persistence also still scales with vault size.
+
+Collection: [opencloud-load](../postman/collections/opencloud-load).
+Sanitized output: [postman-performance.ndjson](../artifacts/postman-performance.ndjson).
+Separate contract checks passed **12 requests / 19 assertions**, including stale
+write rejection, safe MOVE, normal DELETE and write/read validators.
+
+## Rerun
+
+```sh
+npm ci
+npm run check
+npm test
+npm run test:stress
+# Smaller deterministic CI workload:
+STRESS_NOTES=5000 STRESS_CLIENTS=3 npm run test:stress
+
+# Local ignored .env is required for all commands below.
+# A new seed creates a fresh hidden folder under the configured test prefix.
+LIVE_STRESS_SEED_ONLY=1 npm run test:stress:live
+# Use this only to resume an interrupted seed, before running the workload:
+LIVE_STRESS_SEED_ONLY=1 LIVE_STRESS_RESUME_SEED=1 npm run test:stress:live
+npm run test:stress:live
+node scripts/api-perf.mjs
+node scripts/api-checks.mjs
+```
+
+Reseed before repeating the mutating live workload; it deliberately changes and
+deletes fixture notes. The live fixture pointer remains in ignored `.private/`.
+No raw captures or credentials are published. Desktop automatic scheduling and
+offline events are covered separately in [TESTING.md](TESTING.md).
+**Android/iOS physical hardware has not been exercised.**

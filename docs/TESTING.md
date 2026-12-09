@@ -1,13 +1,13 @@
 # Validation and observed performance
 
-Tested on **8 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
+Tested on **8–9 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
 and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricted
 to new subfolders of a dedicated development-test prefix. No production vault
 was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **62 tests passed, 0 failed**. The suite covers:
+`npm test`: **78 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -29,6 +29,12 @@ was copied, modified, or benchmarked.
 - File status from cached metadata with no reads/requests, separate concurrent
   transfer states, conflicts, excluded files and failed uploads. Warm unchanged
   checks send no file-status change notifications.
+- Accepted writes with lost acknowledgements, identical simultaneous edits,
+  post-upload validator races, per-file 412 recovery and preserving other caches.
+- Shared directory creation, recreating offline-removed parents, cancellable
+  Retry-After waits and cooldowns after final retries or a throttled DELETE.
+- Persistent pending jobs, same-timestamp edits across restarts, retaining
+  unresolved conflict copies during deferred refresh, and small offline checkpoints.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -174,16 +180,33 @@ saved boolean matched each selection. Renaming a file updated its row status
 without duplicate badges. The screenshot shows the actual explorer and dashboard,
 not a mockup. The icon renderer only uses existing DOM rows and in-memory metadata.
 
-Results and bundle SHA-256: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+Results and bundle SHA-256: [obsidian-desktop-0.1.5.json](../artifacts/obsidian-desktop-0.1.5.json).
 Screenshot: [file explorer status](images/explorer-file-status.png).
+
+## Live 0.1.6 performance and offline recovery
+
+See [PERFORMANCE.md](PERFORMANCE.md) for the 50,000-note/six-client synthetic
+comparison and 3,000-note/three-client NAS run, including observed latency limits.
+
+The release bundle was also exercised in real Obsidian desktop. The test retained
+the CDP session throughout a browser-offline interval, created and edited notes,
+and checked that no NAS requests started. A small pending file recorded the paths
+without rewriting the existing state cache. Disabling and enabling the plugin
+while still offline recovered those jobs with zero HTTP requests. Emulating the
+online event resumed uploads automatically. Normal MD/TXT transfers, embedded
+images, conflict resolution and explorer status switches were checked in the
+same run. This emulates network state in desktop; it is not phone hardware testing.
+
+Results and release bundle SHA-256: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
 
 ## Saved WebDAV contract checks
 
 `node scripts/api-checks.mjs` runs the committed Postman collection against a new
-isolated folder. **9 requests, 13 assertions passed, 0 failed; exit code 0.**
+isolated folder. **12 requests, 19 assertions passed, 0 failed; exit code 0.**
 The checks cover nested ETag propagation, TXT reads, stale-write rejection and
 non-overwriting moves, normal DELETE and subsequent absence. No account binding
-or cloud event reporting is used.
+or cloud event reporting is used. PUT, successful MOVE and GET validator presence
+were also recorded; this NAS returned strong validators on all three operations.
 Credentials are injected from ignored `.env` through a private temporary file,
 which is removed afterward.
 

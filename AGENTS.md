@@ -18,6 +18,10 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 - Explorer status icons are optional and on by default. Derive them from cached
   metadata without file reads or extra NAS requests. Batch changed row updates,
   avoid whole-vault scans on progress ticks and clean up observers/icons on unload.
+- Retry ETag conflicts per file; never discard unrelated caches or let one hot
+  file block the entire batch. Preserve deferred jobs across restarts.
+- Distinguish local edit events from remote discovery when reusing local hashes.
+  Offline checkpoints write a small pending queue, not the entire state cache.
 
 ## Data integrity
 
@@ -42,6 +46,10 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 - `npm run test:live` uses a dedicated remote folder, reads ignored `.env`, and
   must never change a real vault or any remote path outside that test folder.
 - Record observed performance with the fixture size, platform and limitations.
+- `npm run test:stress` tests indexed synthetic WebDAV with independent clients.
+  Live stress uses `scripts/live-stress.ts` and hidden unique NAS test folders;
+  never load-test or mutate a production directory. Keep live and synthetic
+  results distinct, and report failed latency gates without masking them.
 - Release tags must exactly match `manifest.json` versions (no `v` prefix).
 - Attach `main.js`, `manifest.json`, `styles.css` to each GitHub release.
 - Do not claim Android/iOS hardware testing without actually running on them.

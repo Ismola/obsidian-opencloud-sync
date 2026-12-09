@@ -10,7 +10,12 @@ for(const path of [...tracked,'main.js']){
   if(!existsSync(path))continue;
   const data=readFileSync(path);
   for(const key of ['OPENCLOUD_PASSWORD','OPENCLOUD_SPACE_ID','OPENCLOUD_URL']){
-    const value=process.env[key];if(value&&data.includes(Buffer.from(value)))leaks.push({path,field:key});
+    const value=process.env[key];
+    if(value&&[value,encodeURIComponent(value),encodeURI(value)].some(candidate=>data.includes(Buffer.from(candidate))))leaks.push({path,field:key});
+  }
+  if(process.env.OPENCLOUD_USERNAME&&process.env.OPENCLOUD_PASSWORD){
+    const basic=Buffer.from(process.env.OPENCLOUD_USERNAME+':'+process.env.OPENCLOUD_PASSWORD).toString('base64');
+    if(data.includes(Buffer.from(basic)))leaks.push({path,field:'Basic authorization'});
   }
 }
 assert.equal(leaks.length,0,'Local OpenCloud credentials or server identifiers found in public files: '+JSON.stringify(leaks));

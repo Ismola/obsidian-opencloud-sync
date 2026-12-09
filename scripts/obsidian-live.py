@@ -25,6 +25,7 @@ for line in (ROOT/'.env').read_text().splitlines():
 prefix = ENV['OPENCLOUD_TEST_PATH']
 assert prefix.startswith('/OpenCloud-Sync-Development-Test')
 run = 'obsidian-' + str(int(time.time()*1000))
+remote_run = '.' + run
 VAULT = ROOT/'test-vault'/run/'OpenCloud-Sync-Test'
 PROFILE = ROOT/'test-profile'/run
 PRIVATE = ROOT/'.private'
@@ -37,15 +38,15 @@ for name in ['main.js', 'manifest.json', 'styles.css']:
     shutil.copyfile(ROOT/name, plugin/name)
 config = {'enabled': False, 'url': ENV['OPENCLOUD_URL'], 'spaceId': ENV['OPENCLOUD_SPACE_ID'],
           'username': ENV['OPENCLOUD_USERNAME'], 'secretName': 'opencloud-sync-development-test',
-          'remotePath': prefix+'/'+run, 'pollSeconds': 2, 'debounceMs': 600, 'concurrency': 4}
+          'remotePath': prefix+'/'+remote_run, 'pollSeconds': 2, 'debounceMs': 600, 'concurrency': 4}
 (plugin/'data.json').write_text(json.dumps(config))
 (VAULT/'.obsidian/community-plugins.json').write_text('["opencloud-sync"]')
 (PROFILE/'obsidian.json').write_text(json.dumps({'vaults': {'2468ace013579bdf': {'path': str(VAULT), 'ts': int(time.time()*1000), 'open': True}}}))
 SESSION = requests.Session()
 SESSION.auth = (ENV['OPENCLOUD_USERNAME'], ENV['OPENCLOUD_PASSWORD'])
 SPACE = ENV['OPENCLOUD_URL'].rstrip('/')+'/remote.php/dav/spaces/'+quote(ENV['OPENCLOUD_SPACE_ID'], safe='')
-REMOTE = SPACE+prefix+'/'+run
-for path in [prefix, prefix+'/'+run]:
+REMOTE = SPACE+prefix+'/'+remote_run
+for path in [prefix, prefix+'/'+remote_run]:
     response = SESSION.request('MKCOL', SPACE+path, timeout=30)
     assert response.status_code in (201, 405), response.status_code
 
@@ -61,7 +62,8 @@ def page():
 
 
 def evaluate(expression, timeout=120):
-    sock = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=timeout)
+    owned = network_socket is None
+    sock = network_socket if network_socket is not None else websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=timeout)
     try:
         expression = '(async()=>{if(app.vault.adapter.getBasePath()!=='+json.dumps(str(VAULT))+')throw Error("Wrong vault");return await ('+expression+')})()'
         sock.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': expression, 'awaitPromise': True, 'returnByValue': True}}))
@@ -74,7 +76,8 @@ def evaluate(expression, timeout=120):
                     raise RuntimeError(result['exceptionDetails'].get('exception', {}).get('description', 'JS error'))
                 return result.get('result', {}).get('value')
     finally:
-        sock.close()
+        if owned:
+            sock.close()
 
 
 def wait_for(fn, seconds=40):
@@ -90,6 +93,28 @@ def wait_for(fn, seconds=40):
 def wait_badge(path, status):
     expression='(()=>{const row=[...document.querySelectorAll(".nav-file-title[data-path]")].find(el=>el.dataset.path==='+json.dumps(path)+');return row?.querySelector(".ocs-file-status")?.dataset.ocsStatus;})()'
     wait_for(lambda: evaluate(expression)==status)
+
+
+network_socket = None
+def set_network(offline):
+    global network_socket
+    if network_socket is None:
+        network_socket = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=10)
+    sock = network_socket
+    try:
+        for ident, method, params in [(1,'Network.enable',{}),(2,'Network.emulateNetworkConditions',{'offline':offline,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1}),(3,'Network.overrideNetworkState',{'offline':offline,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})]:
+            sock.send(json.dumps({'id':ident,'method':method,'params':params}))
+            while True:
+                response=json.loads(sock.recv())
+                if response.get('id')==ident:
+                    assert not response.get('error'),response.get('error')
+                    break
+    finally:
+        # CDP overrides disappear on detach; keep this session throughout the
+        # outage so navigator.onLine and the browser events remain emulated.
+        if not offline:
+            sock.close()
+            network_socket = None
 
 
 def screenshot(name, width=None):
@@ -132,6 +157,8 @@ application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen
 deadline = time.monotonic()+90
 while True:
     try:
+        if evaluate('!!app.plugins?.setEnable && !app.plugins.isEnabled()'):
+            evaluate('(async()=>{await app.plugins.setEnable(true);return true;})()')
         if evaluate('!!app.plugins.plugins["opencloud-sync"]'):
             break
     except (requests.RequestException, StopIteration, websocket.WebSocketException):
@@ -323,6 +350,33 @@ if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
     wait_badge('renamed.md','synced')
     assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
     record('explorer_rename_updates_without_duplicate_icons',passed=True)
+
+if os.environ.get('OCS_OFFLINE_FIXTURE'):
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.request.bind(c);window.__offlineRequests=0;c.request=(...args)=>{window.__offlineRequests++;return original(...args);};return true;})()''')
+    set_network(True)
+    wait_for(lambda: evaluate('navigator.onLine===false'))
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    before=evaluate('window.__offlineRequests')
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.writeQueue;window.__offlineCache=await app.vault.adapter.read(p.statePath);return true;})()')
+    evaluate('(async()=>{await app.vault.create("offline-note.md","Created while offline\\n");await app.vault.modify(app.vault.getAbstractFileByPath("local-text.txt"),"Edited while offline\\n");return true;})()')
+    time.sleep(1)
+    assert evaluate('window.__offlineRequests')==before
+    assert remote('GET','offline-note.md').status_code==404
+    assert 'Offline' in evaluate('app.plugins.plugins["opencloud-sync"].progress.error')
+    record('offline_edits_queue_without_nas_requests',passed=True)
+    assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];await p.writeQueue;const queued=JSON.parse(await app.vault.adapter.read(p.pendingPath));return await app.vault.adapter.read(p.statePath)===window.__offlineCache&&queued.paths.includes('offline-note.md')&&queued.paths.includes('local-text.txt');})()''')
+    evaluate('(async()=>{await app.plugins.disablePlugin("opencloud-sync");await app.plugins.enablePlugin("opencloud-sync");return true;})()')
+    wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine'))
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.pending')>=2
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.requests')==0
+    record('small_offline_queue_survives_plugin_reload_without_rewriting_cache',passed=True)
+    start=time.monotonic()
+    set_network(False)
+    wait_for(lambda: remote('GET','offline-note.md').content==b'Created while offline\n')
+    wait_for(lambda: remote('GET','local-text.txt').content==b'Edited while offline\n')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+    record('online_event_automatically_resumes_queued_edits',time.monotonic()-start,passed=True)
 
 wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')

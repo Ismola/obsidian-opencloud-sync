@@ -1,0 +1,5 @@
+{
+  "$kind": "collection",
+  "name": "OpenCloud read workload in isolated stress fixture",
+  "auth": {"type": "basic", "credentials": {"username": "{{auth_user}}", "password": "{{auth_password}}"}}
+}

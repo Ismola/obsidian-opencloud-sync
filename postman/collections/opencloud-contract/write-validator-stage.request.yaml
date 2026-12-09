@@ -1,0 +1,5 @@
+{
+  "$kind": "http-request", "order": 10000, "method": "PUT", "url": "{{test_url}}/validator-stage.md", "headers": {"Content-Type":"text/markdown"},
+  "body": {"type":"text", "content":"Validator fixture\n"},
+  "scripts": [{"type":"afterResponse","language":"text/javascript","code":"pm.test('Staged write accepted',()=>pm.expect([201,204]).to.include(pm.response.code));const tag=pm.response.headers.get('etag')||'';pm.collectionVariables.set('stagedValidator',tag);console.log('PUT validator present:',Boolean(tag));pm.test('Write validator is strong when provided',()=>{if(tag)pm.expect(tag).to.match(/^\"[^\"]+\"$/);});"}]
+}

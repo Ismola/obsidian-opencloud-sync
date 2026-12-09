@@ -11,7 +11,7 @@ import { MemoryVault } from '../tests/helpers';
 process.loadEnvFile('.env');
 const env=(name:string):string=>{const value=process.env[name];assert.ok(value,`Missing ${name}`);return value;};
 const prefix=env('OPENCLOUD_TEST_PATH');assert.ok(prefix.startsWith('/OpenCloud-Sync-Development-Test'));
-const path=prefix+'/discovery-'+Date.now();
+const path=prefix+'/.discovery-'+Date.now();
 const config={...structuredClone(DEFAULTS),enabled:true,url:env('OPENCLOUD_URL'),spaceId:env('OPENCLOUD_SPACE_ID'),username:env('OPENCLOUD_USERNAME'),remotePath:path};
 const password=env('OPENCLOUD_PASSWORD');
 const space=config.url.replace(/\/+$/,'')+'/remote.php/dav/spaces/'+encodeURIComponent(config.spaceId);
