@@ -39,6 +39,13 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 
 - Preserve both versions on conflicting edits. Check local content again before
   applying downloads. Do not advance the synchronization baseline after errors.
+- Bulk conflict choices snapshot current paths, respect per-file version/rule
+  checks and configured concurrency, and leave failed/changed files unresolved.
+  Persist completed chunks before cleaning copies; never write the entire cache
+  or scan the entire conflict folder after every file. Pause retains partial work.
+- Failure notices are brief, optional and silent in the active dashboard or
+  background. Deduplicate incidents and detect stalled retry queues without new
+  timers, network requests or vault scans. Never open the dashboard automatically.
 - An incomplete listing, network error or invalid response must never imply
   deletion. Deletion propagation is opt-in and guarded.
 - Bulk remote deletion limits are user-configurable and default to 0 (unlimited),

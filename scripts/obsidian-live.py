@@ -118,13 +118,25 @@ def set_network(offline):
             network_socket = None
 
 
-def screenshot(name, width=None):
+def screenshot(name, width=None, measure=None):
     sock = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=15)
+    measurement = None
     try:
         if width:
             sock.send(json.dumps({'id': 2, 'method': 'Emulation.setDeviceMetricsOverride', 'params': {'width': width, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}}))
             while json.loads(sock.recv()).get('id') != 2:
                 pass
+        if width or measure:
+            # Obsidian resizes its workspace asynchronously. Measure after the
+            # resize/side-panel animation settles, in this same emulated session.
+            expression='(async()=>{if(app.vault.adapter.getBasePath()!=='+json.dumps(str(VAULT))+')throw Error("Wrong vault");await new Promise(resolve=>setTimeout(resolve,500));return ('+(measure or 'null')+');})()'
+            sock.send(json.dumps({'id': 4, 'method': 'Runtime.evaluate', 'params': {'expression': expression, 'awaitPromise': True, 'returnByValue': True}}))
+            while True:
+                result=json.loads(sock.recv())
+                if result.get('id')==4:
+                    assert not result['result'].get('exceptionDetails'),'Layout measurement failed'
+                    measurement=result['result']['result'].get('value')
+                    break
         sock.send(json.dumps({'id': 3, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}}))
         while True:
             result = json.loads(sock.recv())
@@ -133,6 +145,7 @@ def screenshot(name, width=None):
                 break
     finally:
         sock.close()
+    return measurement
 
 
 results = []
@@ -142,7 +155,8 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    (ROOT/'artifacts'/('obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-desktop.json')).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])}, indent=2)+'\n')
+    report_name='obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])}, indent=2)+'\n')
 
 
 discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
@@ -266,6 +280,118 @@ else:
     if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
         wait_badge('local-note.md','synced')
         record('explorer_resolution_restores_synchronized_icon',passed=True)
+
+    if os.environ.get('OCS_BULK_CONFLICT_FIXTURE'):
+        def click_bulk(choice):
+            wait_for(lambda: evaluate('(()=>{const button=document.querySelector("[data-conflict-choice='+choice+']");if(!button||button.disabled)return false;button.click();return true;})()'))
+
+        def seed_conflicts(folder,count):
+            evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false});return true;})()')
+            assert remote('MKCOL',folder).status_code==201
+            def put_conflict(i):
+                assert remote('PUT',folder+'/note-'+str(i)+'.md',('REMOTE '+str(i)+'\n').encode()).status_code in (201,204)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(put_conflict,range(count)))
+            evaluate('(async()=>{const folder='+json.dumps(folder)+';await app.vault.createFolder(folder);for(let i=0;i<'+str(count)+';i++)await app.vault.create(folder+"/note-"+i+".md","LOCAL "+i+"\\n");const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});await p.openStatus();return true;})()')
+            wait_for(lambda: evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==count,seconds=180)
+            wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'),seconds=180)
+            wait_for(lambda: evaluate('!!document.querySelector("[data-conflict-choice=remote]")'))
+            wait_for(lambda: evaluate('document.querySelector("[data-conflict-choice=local]")?.disabled===false'))
+
+        seed_conflicts('bulk-remote',60)
+        assert evaluate('document.querySelectorAll(".ocs-conflict").length')==50
+        evaluate('document.querySelector(".ocs-conflict-actions").scrollIntoView({block:"start"})')
+        screenshot('dashboard-bulk-conflicts-desktop.png',1200)
+        evaluate('(()=>{app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();return true;})()')
+        geometry=screenshot('dashboard-bulk-conflicts-narrow.png',390,'''(()=>{const panel=document.querySelector('.opencloud-sync-panel');return {viewportWidth:innerWidth,overflow:panel.scrollWidth>panel.clientWidth,buttons:[...panel.querySelectorAll('.ocs-conflict-actions button')].map(b=>({height:b.getBoundingClientRect().height,width:b.getBoundingClientRect().width}))};})()''')
+        assert geometry['viewportWidth']==390 and not geometry['overflow'] and all(b['height']>=44 and b['width']>60 for b in geometry['buttons']),geometry
+        evaluate('(()=>{app.workspace.leftSplit.expand();return true;})()')
+        start=time.monotonic()
+        click_bulk('remote')
+        wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active'))
+        wait_for(lambda: evaluate('[...document.querySelectorAll(".ocs-conflict-actions button")].every(b=>b.disabled)'))
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['resolved']==60 and result['failed']==0 and result['total']==60,result
+        for i in range(60):assert (VAULT/'bulk-remote'/('note-'+str(i)+'.md')).read_bytes()==('REMOTE '+str(i)+'\n').encode()
+        assert not (VAULT/'OpenCloud sync conflicts').exists()
+        record('use_all_remote_button_resolves_all_60_conflicts_beyond_the_50_visible_rows',time.monotonic()-start,passed=True,layout=geometry)
+
+        seed_conflicts('bulk-local',12)
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__denyBulkConflict=true;c.transport=async request=>window.__denyBulkConflict&&request.method==='PROPFIND'&&request.url.endsWith('/bulk-local/note-0.md')?{status:403,headers:{},data:new ArrayBuffer(0)}:original(request);return true;})()''')
+        click_bulk('local')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['resolved']==11 and result['failed']==1,result
+        assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts)')==['bulk-local/note-0.md']
+        wait_for(lambda: evaluate('document.querySelector(".ocs-bulk-status")?.textContent.includes("HTTP 403")'))
+        copy=evaluate('app.plugins.plugins["opencloud-sync"].engine.state.conflicts["bulk-local/note-0.md"].copyPath')
+        assert (VAULT/copy).exists()
+        for i in range(1,12):assert remote('GET','bulk-local/note-'+str(i)+'.md').content==('LOCAL '+str(i)+'\n').encode()
+        record('use_all_local_button_uploads_healthy_notes_and_preserves_denied_conflict_with_visible_error',passed=True,resolved=11,failed=1,injected_response=True)
+        wait_for(lambda: evaluate('document.querySelector("[data-conflict-choice=local]")?.disabled===false'))
+        evaluate('window.__denyBulkConflict=false');click_bulk('local')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        assert remote('GET','bulk-local/note-0.md').content==b'LOCAL 0\n'
+        assert not (VAULT/'OpenCloud sync conflicts').exists()
+        assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==0
+        record('bulk_local_retry_resolves_remaining_conflict_and_removes_empty_conflict_folder',passed=True)
+
+    if os.environ.get('OCS_NOTICE_FIXTURE'):
+        def inject_notice_error(path,status):
+            evaluate('''(()=>{const p=app.plugins.plugins['opencloud-sync'];const c=p.engine.client;const original=c.transport.bind(c);window.__noticeFailurePath='''+json.dumps(path)+''';window.__noticeFailureStatus='''+str(status)+''';c.transport=async request=>window.__noticeFailurePath&&request.method==='GET'&&request.url.endsWith('/'+window.__noticeFailurePath)?{status:window.__noticeFailureStatus,headers:{},data:new ArrayBuffer(0)}:original(request);return true;})()''')
+
+        def note_tab():
+            evaluate('''(async()=>{const leaf=app.workspace.getLeaf('tab');await leaf.openFile(app.vault.getAbstractFileByPath('local-note.md'));app.workspace.setActiveLeaf(leaf,{focus:true});return true;})()''')
+            wait_for(lambda: evaluate('app.workspace.activeLeaf.view.getViewType()==="markdown"'))
+
+        def toggle_notice_setting():
+            evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+            wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(r=>r.textContent==="Sync failure notifications")'))
+            evaluate('''(()=>{const root=app.setting.activeTab.containerEl;const row=[...root.querySelectorAll('.setting-item')].find(r=>r.querySelector('.setting-item-name')?.textContent==='Sync failure notifications');row.querySelector('.checkbox-container').click();[...root.querySelectorAll('button')].find(b=>b.textContent==='Save and reconnect').click();return true;})()''')
+            wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+            evaluate('(()=>{app.setting.close();return true;})()')
+
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        evaluate('''(()=>{const p=app.plugins.plugins['opencloud-sync'];window.__originalAlertClock=p.failureAlerts.now;window.__noticeNow=0;p.failureAlerts.now=()=>window.__noticeNow;return true;})()''')
+        note_tab();inject_notice_error('notice-error.txt',403)
+        assert remote('PUT','notice-error.txt',b'Notice error fixture\n').status_code in (201,204)
+        wait_for(lambda: evaluate('!!document.querySelector(".ocs-sync-notice .ocs-notice-open")'))
+        assert evaluate('app.workspace.activeLeaf.view.getViewType()')=='markdown'
+        assert evaluate('document.querySelector(".ocs-sync-notice").textContent.includes("HTTP 403")')
+        screenshot('sync-failure-notice.png',1200)
+        for i in range(3):evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        assert evaluate('document.querySelectorAll(".ocs-sync-notice").length')==1
+        record('sync_failure_notice_appears_over_note_without_changing_tabs_and_does_not_repeat_per_retry',passed=True,injected_response=True)
+        evaluate('document.querySelector(".ocs-notice-open").click()')
+        wait_for(lambda: evaluate('app.workspace.activeLeaf.view.getViewType()==="opencloud-sync-status"'))
+        wait_for(lambda: evaluate('!document.querySelector(".ocs-sync-notice")'))
+        evaluate('(async()=>{window.__noticeNow=300001;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        assert not evaluate('!!document.querySelector(".ocs-sync-notice")')
+        record('notice_action_opens_dashboard_and_active_dashboard_suppresses_duplicate_popups',passed=True)
+        toggle_notice_setting()
+        assert not evaluate('app.plugins.plugins["opencloud-sync"].settings.notifySyncFailures')
+        assert not evaluate('(async()=> (await app.plugins.plugins["opencloud-sync"].loadData()).notifySyncFailures)()')
+        note_tab();inject_notice_error('notice-muted.txt',403)
+        assert remote('PUT','notice-muted.txt',b'Muted notice fixture\n').status_code in (201,204)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="error"'))
+        assert not evaluate('!!document.querySelector(".ocs-sync-notice")')
+        record('settings_switch_persists_and_mutes_failure_notices',passed=True)
+        toggle_notice_setting()
+        assert evaluate('app.plugins.plugins["opencloud-sync"].settings.notifySyncFailures')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        evaluate('window.__noticeNow=500000');note_tab();inject_notice_error('notice-stalled.txt',412)
+        assert remote('PUT','notice-stalled.txt',b'Stalled notice fixture\n').status_code in (201,204)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+        assert not evaluate('!!document.querySelector(".ocs-sync-notice")')
+        evaluate('(async()=>{window.__noticeNow=559999;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        assert not evaluate('!!document.querySelector(".ocs-sync-notice")')
+        evaluate('(async()=>{window.__noticeNow=560001;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        wait_for(lambda: evaluate('document.querySelector(".ocs-sync-notice")?.textContent.includes("waiting to sync")'))
+        start=time.monotonic();wait_for(lambda: evaluate('!document.querySelector(".ocs-sync-notice")'),seconds=12)
+        record('stalled_retry_notice_uses_one_minute_without_progress_and_dismisses_automatically',time.monotonic()-start,passed=True,controlled_notice_clock=True)
+        evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];window.__noticeFailurePath='';p.failureAlerts.now=window.__originalAlertClock;await p.syncNow();await p.openStatus();return true;})()''')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
 
     if os.environ.get('OCS_DELETE_FIXTURE'):
         evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')

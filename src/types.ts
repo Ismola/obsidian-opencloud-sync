@@ -4,11 +4,11 @@ export interface Rule { name: string; kind: 'extensions' | 'regex'; pattern: str
 export interface Settings {
   enabled: boolean; url: string; spaceId: string; username: string; secretName: string;
   remotePath: string; pollSeconds: number; debounceMs: number; concurrency: number;
-  syncDeletions: boolean; remoteDeletionLimit: number; showFileStatus: boolean; keepScreenAwake: boolean; rules: Rule[];
+  syncDeletions: boolean; remoteDeletionLimit: number; showFileStatus: boolean; keepScreenAwake: boolean; notifySyncFailures:boolean; rules: Rule[];
 }
 export const DEFAULTS: Settings = {
   enabled: false, url: '', spaceId: '', username: '', secretName: '', remotePath: '/Obsidian',
-  pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false, remoteDeletionLimit: 0, showFileStatus: true, keepScreenAwake: true,
+  pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false, remoteDeletionLimit: 0, showFileStatus: true, keepScreenAwake: true, notifySyncFailures:true,
   rules: [
     {name: 'Notes', kind: 'extensions', pattern: 'md,txt', mode: 'both'},
     {name: 'Embedded images', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif', mode: 'upload', embeddedOnly: true}
@@ -48,6 +48,10 @@ export interface LocalVault {
 export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
 export type Transport = (request: TransferRequest) => Promise<TransferResponse>;
+export interface BulkResolution {
+  choice:'local'|'remote';total:number;processed:number;resolved:number;failed:number;active:boolean;
+  errors:{path:string;message:string}[];
+}
 export interface Progress {
   phase: 'paused' | 'idle' | 'retrying' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
   current: string; done: number; total: number; uploads: number; downloads: number;

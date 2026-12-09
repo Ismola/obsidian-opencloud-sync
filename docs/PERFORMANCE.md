@@ -1,5 +1,20 @@
 # Large vaults, concurrent clients and recovery
 
+## Bulk conflict work in 0.1.11
+
+Bulk choices use the configured transfer concurrency and checkpoint after each
+32-file chunk, after its workers finish. A 1,000-conflict regression verifies
+**34 state writes and one copy cleanup**, compared with 2,000 writes and 1,000
+cleanups when resolving those notes individually. Resolved copies are not removed
+until their state has been saved. Errors, changed versions and rule restrictions
+leave affected conflicts intact; a wider outage bounds attempted files.
+
+Only 50 individual conflict rows render initially, with a Show more action. Bulk
+choices still include every current conflict. Failure notifications read existing
+progress/queue counters; they add no polling timers, vault scans or HTTP requests.
+The complex 5,000-note/three-client workload was rerun for this release:
+[stress-0.1.11.json](../artifacts/stress-0.1.11.json).
+
 ## Complex vault workload in 0.1.10
 
 The default scale fixture now contains **50,000 MD/TXT notes**, **20,000 ignored

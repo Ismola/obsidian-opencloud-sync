@@ -1,0 +1,123 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.11",
+  "bundleSha256": "464c0610447f43c2492d26856a051f9f90dd44fda05f9b682add6dff875de9c2",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 5899
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 1952
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 2963
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 1940
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 2806
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2415
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "use_all_remote_button_resolves_all_60_conflicts_beyond_the_50_visible_rows",
+      "passed": true,
+      "layout": {
+        "viewportWidth": 390,
+        "overflow": false,
+        "buttons": [
+          {
+            "height": 44,
+            "width": 151
+          },
+          {
+            "height": 44,
+            "width": 151
+          }
+        ]
+      },
+      "elapsedMs": 10395
+    },
+    {
+      "name": "use_all_local_button_uploads_healthy_notes_and_preserves_denied_conflict_with_visible_error",
+      "passed": true,
+      "resolved": 11,
+      "failed": 1,
+      "injected_response": true
+    },
+    {
+      "name": "bulk_local_retry_resolves_remaining_conflict_and_removes_empty_conflict_folder",
+      "passed": true
+    },
+    {
+      "name": "sync_failure_notice_appears_over_note_without_changing_tabs_and_does_not_repeat_per_retry",
+      "passed": true,
+      "injected_response": true
+    },
+    {
+      "name": "notice_action_opens_dashboard_and_active_dashboard_suppresses_duplicate_popups",
+      "passed": true
+    },
+    {
+      "name": "settings_switch_persists_and_mutes_failure_notices",
+      "passed": true
+    },
+    {
+      "name": "stalled_retry_notice_uses_one_minute_without_progress_and_dismisses_automatically",
+      "passed": true,
+      "controlled_notice_clock": true,
+      "elapsedMs": 7166
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 71.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing.",
+    "A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery."
+  ]
+}

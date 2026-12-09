@@ -2,15 +2,17 @@ import { DavClient, DavError } from './dav';
 import { CONFLICT_DIR, Rules, safePath } from './rules';
 import { RemoteTree } from './tree';
 import { emptyState, idleProgress } from './types';
-import type { Baseline, FileSyncStatus, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
+import type { Baseline, BulkResolution, FileSyncStatus, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
 import { hash, parallel, SyncStoppedError } from './util';
 
 export function targetKey(settings:Settings):string {
   return JSON.stringify([settings.url.replace(/\/+$/,''),settings.spaceId,settings.remotePath.replace(/^\/+|\/+$/g,''),settings.username,settings.rules]);
 }
+class ConflictResolutionError extends Error {}
 export class SyncEngine {
   readonly state:State;readonly client:DavClient;readonly tree:RemoteTree;readonly rules:Rules;
   progress:Progress=idleProgress();
+  bulkResolution:BulkResolution|undefined;
   private dirty=new Map<string,number>();private sequence=0;private initialized=false;
   private localDirty=new Set<string>();
   private transferring=new Set<string>();
@@ -66,7 +68,7 @@ export class SyncEngine {
   sync():Promise<void> {
     if(this.disposed)return Promise.resolve();
     if(this.active)return this.active;
-    this.active=this.cycle().finally(()=>{this.active=null;});return this.active;
+    this.active=this.cycle().finally(()=>{this.active=null;this.emit();});return this.active;
   }
   stop():void {this.disposed=true;this.client.stop();}
   get running():boolean{return this.active!==null;}
@@ -321,31 +323,73 @@ export class SyncEngine {
   }
   async resolve(path:string,choice:'local'|'remote'):Promise<void> {
     if(this.running)throw new Error('Wait for the current sync to finish.');
-    this.active=this.resolveInternal(path,choice).finally(()=>{this.active=null;});
+    this.active=this.resolveInternal(path,choice).finally(()=>{this.active=null;this.emit();});
     return this.active;
   }
-  private async resolveInternal(path:string,choice:'local'|'remote'):Promise<void> {
-    const conflict=this.state.conflicts[path];if(!conflict)throw new Error('Conflict no longer exists.');
+  async resolveAll(choice:'local'|'remote'):Promise<BulkResolution> {
+    if(this.running)throw new Error('Wait for the current sync to finish.');
+    if(this.disposed)throw new SyncStoppedError();
+    const paths=Object.keys(this.state.conflicts);
+    const batch:BulkResolution={choice,total:paths.length,processed:0,resolved:0,failed:0,active:true,errors:[]};
+    this.bulkResolution=batch;
+    this.active=this.resolveAllInternal(paths,batch).catch(error=>{
+      this.progress.phase=this.disposed?'paused':'error';this.progress.error=this.disposed?'':error instanceof Error?error.message:'Conflict resolution failed.';throw error;
+    }).finally(()=>{batch.active=false;this.active=null;this.emit();});
+    this.emit();await this.active;return batch;
+  }
+  private async resolveAllInternal(paths:string[],batch:BulkResolution):Promise<void> {
+    this.started=performance.now();this.client.resetMetrics();
+    this.progress={...idleProgress(),phase:'checking',total:paths.length,lastSuccess:this.state.lastSuccess};
+    let aborted=false;let failures=0;
+    try {
+      // Snapshot the current conflicts. Bound transfers and persist each chunk
+      // only after its workers finish; no worker can save a half-resolved peer.
+      for(let offset=0;offset<paths.length&&!this.disposed&&!aborted;offset+=32) {
+        if(typeof navigator!=='undefined'&&navigator.onLine===false){aborted=true;batch.errors.push({path:'',message:'Offline. Unprocessed conflicts remain available.'});break;}
+        await parallel(paths.slice(offset,offset+32),this.settings.concurrency,async path=>{
+          if(this.disposed||aborted)return;
+          try {await this.resolveInternal(path,batch.choice,false);batch.resolved++;failures=0;}
+          catch(error) {
+            if(this.disposed||error instanceof SyncStoppedError)return;
+            batch.failed++;if(batch.errors.length<10)batch.errors.push({path,message:error instanceof Error?error.message:'Conflict resolution failed.'});
+            // Changed versions and rules skip only their file. Bound a wider
+            // network/storage outage while allowing healthy files to complete.
+            if(!(error instanceof ConflictResolutionError)&&!(error instanceof DavError&&[409,412].includes(error.status))&&++failures>=Math.max(4,this.settings.concurrency))aborted=true;
+          }
+          batch.processed++;this.progress.done=batch.processed;this.emit();
+        });
+        await this.save();
+      }
+    } finally {
+      // Commit resolutions before deleting their auxiliary copies. Interrupted
+      // batches leave unresolved conflicts intact and cleanup can resume safely.
+      await this.save();await this.cleanupConflicts();await this.save();
+    }
+    this.progress.phase=this.disposed?'paused':aborted?'error':this.dirty.size?'retrying':'idle';
+    this.progress.current='';this.progress.failed=batch.failed;this.progress.error=batch.errors[0]?.message??'';
+  }
+  private async resolveInternal(path:string,choice:'local'|'remote',persist=true):Promise<void> {
+    const conflict=this.state.conflicts[path];if(!conflict)throw new ConflictResolutionError('Conflict no longer exists.');
     const remote=await this.client.stat(path);
-    if(!remote||remote.etag!==conflict.remoteEtag)throw new Error('The remote file changed again. Refresh the conflict before resolving.');
+    if(!remote||remote.etag!==conflict.remoteEtag)throw new ConflictResolutionError('The remote file changed again. Refresh the conflict before resolving.');
     const local=await this.local.stat(path);
     const localHash=local?await hash(await this.local.read(path)):'';
-    if(localHash!==conflict.localHash)throw new Error('The local file changed again. Refresh the conflict before resolving.');
+    if(localHash!==conflict.localHash)throw new ConflictResolutionError('The local file changed again. Refresh the conflict before resolving.');
     if(choice==='local') {
-      if(!local||!this.rules.upload(path,this.local.embedded(path)))throw new Error('This file cannot be uploaded under the current rules.');
+      if(!local||!this.rules.upload(path,this.local.embedded(path)))throw new ConflictResolutionError('This file cannot be uploaded under the current rules.');
       await this.push(path,localHash,remote.etag);
     } else {
-      if(!this.rules.download(path))throw new Error('Downloading this file is disabled by its rule.');
+      if(!this.rules.download(path))throw new ConflictResolutionError('Downloading this file is disabled by its rule.');
       await this.pull(path,remote.etag,local?localHash:null);
     }
     if(this.state.conflicts[path]) {
-      await this.save();this.emit();
-      throw new Error('The note changed during resolution. Review the conflict again.');
+      if(persist)await this.save();this.emit();
+      throw new ConflictResolutionError('The note changed during resolution. Review the conflict again.');
     }
     if(conflict.copyPath)(this.state.resolvedCopies??=[]).push(conflict.copyPath);
     // Persist the successful resolution before deleting its auxiliary copy;
     // the queued cleanup can resume after a crash or a local deletion error.
-    await this.save();await this.cleanupConflicts();await this.save();
+    if(persist){await this.save();await this.cleanupConflicts();await this.save();}
     this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();
   }
   async refreshConflict(path:string):Promise<void> {

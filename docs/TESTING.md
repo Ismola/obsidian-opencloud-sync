@@ -5,6 +5,34 @@ and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricte
 to new subfolders of a dedicated development-test prefix. No production vault
 was copied, modified, or benchmarked.
 
+## Bulk conflict actions and failure notices in 0.1.11
+
+The real Obsidian/NAS fixture creates 60 simultaneous conflicts, shows 50 individual
+rows and uses the actual **Use all remote** button to resolve all 60. It then
+chooses **Use all local** for 12 conflicts with one deliberately injected
+PROPFIND 403. Eleven notes upload; the denied conflict and its copy remain, its
+error appears in the summary, and another click after removing the injected
+response resolves it and removes the empty conflict folder. A 390-pixel viewport
+is measured inside the same CDP session that captures it, with both bulk buttons
+at least 44 pixels high and no horizontal overflow.
+
+The same fixture injects an error while a normal note tab is active. A brief
+notice appears without changing tabs, repeated sync attempts do not duplicate it,
+and its button opens the dashboard. An active dashboard suppresses further notices.
+The real settings switch persists and mutes notices. A controlled notice-policy
+clock advances a persistent injected GET 412 past one minute; a stuck notice
+appears and its actual seven-second auto-dismiss is observed. No global browser
+clock or network timing is changed for this check.
+
+```sh
+OCS_BULK_CONFLICT_FIXTURE=1 OCS_NOTICE_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 python scripts/obsidian-live.py
+```
+
+Results and exact tested bundle SHA-256:
+[obsidian-bulk-conflicts.json](../artifacts/obsidian-bulk-conflicts.json).
+These are desktop Obsidian tests, not mobile hardware tests. The injected 403/412
+responses are isolated to synthetic fixture notes; they are not NAS failures.
+
 ## Folder moves and compact dashboard in 0.1.10
 
 The real Obsidian/NAS fixture verifies moving a nested folder over WebDAV,
@@ -36,10 +64,17 @@ cannot be safely distinguished from manual folders and are not swept automatical
 
 ## Automated regression suite
 
-`npm test`: **114 tests passed, 0 failed**. The suite covers:
+`npm test`: **134 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
+- Bulk local/remote resolution, 1,000-conflict batches with 34 state writes and
+  one final cleanup, bounded parallelism, version/rule checks, partial errors,
+  interrupted batches/restarts, bounded outages and retaining backups after a
+  persistence failure. Dashboard actions are refreshed after the busy gate clears.
+- Failure-notice deduplication, five-minute reminders, brief connection flaps,
+  one-minute stalled retry detection across polls, real transfer progress,
+  dashboard/background/muted suppression and unchanged target identity.
 - New files and edits in both directions, persisted caches, offline edits,
   and warm restarts.
 - Simultaneous edits, preserved conflict copies, explicit conflict resolution,

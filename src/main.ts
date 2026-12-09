@@ -7,6 +7,7 @@ import { SyncSettingsTab } from './settings';
 import { SyncStatusView, VIEW_TYPE } from './view';
 import { Rules } from './rules';
 import { ExplorerStatus } from './explorer';
+import { FailureAlerts } from './alerts';
 
 export default class OpenCloudSync extends Plugin {
   settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
@@ -18,6 +19,8 @@ export default class OpenCloudSync extends Plugin {
   private saved:State|undefined;private writeQueue:Promise<void>=Promise.resolve();
   private configuration:Promise<void>=Promise.resolve();private generation=0;
   private failures=0;
+  private failureAlerts=new FailureAlerts();
+  private failureNotice:Notice|undefined;
   private get statePath():string{return normalizePath((this.manifest.dir??this.app.vault.configDir+'/plugins/'+this.manifest.id)+'/state-v1.json');}
   private get pendingPath():string{return this.statePath.replace(/\.json$/,'.pending.json');}
   async onload():Promise<void> {
@@ -135,6 +138,19 @@ export default class OpenCloudSync extends Plugin {
   }
   private update(progress:Progress):void {
     this.progress=progress;
+    const alert=this.failureAlerts.update(progress,(this.engine?.pending??0)+(this.engine?.pendingFolders??0),{
+      enabled:this.settings.enabled&&this.settings.notifySyncFailures,
+      visible:document.visibilityState==='visible',dashboardOpen:!!this.app.workspace.getActiveViewOfType(SyncStatusView)
+    });
+    if(alert) {
+      const fragment=document.createDocumentFragment();
+      const text=document.createElement('div');text.className='ocs-sync-notice';
+      const title=document.createElement('strong');title.textContent=alert.kind==='stalled'?'OpenCloud Sync is waiting':'OpenCloud Sync needs attention';text.append(title);
+      const detail=document.createElement('div');detail.textContent=alert.message;text.append(detail);
+      const open=document.createElement('button');open.type='button';open.className='ocs-notice-open';open.textContent='Open dashboard';text.append(open);fragment.append(text);
+      this.failureNotice?.hide();
+      const notice=this.failureNotice=new Notice(fragment,7000);open.onclick=()=>{notice.hide();void this.openStatus().catch(error=>new Notice((error as Error).message));};
+    }
     const state=progress.phase==='error'?'error':progress.phase==='paused'?'paused':progress.phase==='idle'?(progress.conflicts?`${progress.conflicts} conflicts`:'up to date'):progress.phase;
     this.status?.setText('OpenCloud: '+state);
     const event=progress.phase+':'+progress.current;
@@ -186,6 +202,7 @@ export default class OpenCloudSync extends Plugin {
     this.engine?.stop();await this.engine?.flush();await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
   }
   onunload():void {
+    this.failureNotice?.hide();
     for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.stopKeepingAwake();
     this.stopping=true;if(this.timer!==undefined)window.clearTimeout(this.timer);if(this.debounce!==undefined)window.clearTimeout(this.debounce);
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);this.engine?.stop();

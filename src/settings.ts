@@ -19,6 +19,7 @@ export class SyncSettingsTab extends PluginSettingTab {
     new Setting(root).setName('Remote folder').setDesc('An existing folder inside your Space. Its contents are filtered by the rules below.').addText(c=>c.setValue(draft.remotePath).onChange(v=>draft.remotePath=v.trim()));
     new Setting(root).setName('Transfer progress').setDesc('Open the visual dashboard to see uploads, downloads, errors and conflicts.').addButton(c=>c.setButtonText('Open dashboard').onClick(()=>void this.plugin.openStatus()));
     new Setting(root).setName('File explorer status icons').setDesc('Show a small icon beside each file: synchronized, synchronizing, not synchronized, conflicting or excluded.').addToggle(c=>c.setValue(draft.showFileStatus).onChange(v=>draft.showFileStatus=v));
+    new Setting(root).setName('Sync failure notifications').setDesc('Show a brief notice outside the dashboard for sync errors or files stuck retrying for over a minute. Includes an Open dashboard button. Repeated failures remind at most every five minutes.').addToggle(c=>c.setValue(draft.notifySyncFailures).onChange(v=>draft.notifySyncFailures=v));
     new Setting(root).setName('File rules').setHeading();
     root.createEl('p',{text:'The first matching rule wins. Extensions are comma-separated; expressions match the relative file path. Unmatched files are excluded. Upload-only files are never downloaded.',cls:'setting-item-description'});
     draft.rules.forEach((rule,index)=>{

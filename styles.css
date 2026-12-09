@@ -45,3 +45,10 @@
 @media(max-width:600px){.opencloud-sync-panel{padding:16px}.ocs-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}.opencloud-sync-panel .ocs-settings-button{width:44px;padding:0}.ocs-settings-button>span:last-child{display:none}}
 @container(max-width:480px){.ocs-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.ocs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ocs-policy-row{flex-direction:column;gap:4px}.ocs-activity span:last-child{display:none}.opencloud-sync-panel .ocs-settings-button{width:44px;padding:0}.ocs-settings-button>span:last-child{display:none}}
 .opencloud-sync-panel .ocs-awake-retry[hidden] { display: none; }
+.ocs-conflict-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.opencloud-sync-panel .ocs-conflict-actions button{height:auto;min-height:44px;white-space:normal;line-height:1.35;padding:9px 12px;border-radius:10px;font-size:var(--font-ui-small);box-shadow:none}
+.ocs-bulk-status{padding:14px;border:1px solid var(--background-modifier-border);border-radius:10px;margin:12px 0;overflow-wrap:anywhere}
+.ocs-bulk-status p{margin:8px 0;line-height:1.45}.ocs-bulk-status button{margin-top:12px}
+.ocs-bulk-error{color:var(--text-warning)}
+.ocs-sync-notice{display:flex;flex-direction:column;gap:7px;line-height:1.4;overflow-wrap:anywhere}
+.ocs-sync-notice .ocs-notice-open{align-self:flex-start;min-height:32px;margin-top:2px;padding:5px 10px;border-radius:7px;font-size:var(--font-ui-small)}

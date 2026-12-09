@@ -124,6 +124,25 @@ trash. The root conflict folder disappears when empty. Pending conflicts,
 manual files and binary backups are preserved. Existing resolved copies from
 older versions are cleaned on reconnect when their saved state is available.
 
+The Conflicts section includes **Use all remote** (OpenCloud/NAS) and **Use all
+local** (this device). One click applies that choice to all current conflicts,
+including rows not currently shown. The panel displays progress, resolved/failed
+counts and remaining errors. Files that changed since their recorded conflict,
+files blocked by a rule and failed requests remain unresolved for review. Use
+**Refresh** for a changed conflict before choosing again. Pause retains completed
+resolutions and unresolved conflicts. Transfers respect the configured concurrency;
+state is checkpointed per 32 files and auxiliary copies are cleaned only after
+successful resolutions are persisted. Long lists initially show 50 rows, with
+**Show more conflicts** for individual review.
+
+**Sync failure notifications** are enabled by default. Outside the active
+dashboard, a seven-second Obsidian notice reports errors or files/folders that have
+been retrying for at least a minute without transfer progress. **Open dashboard**
+opens the details without interrupting the current note automatically. Ongoing
+failures remind at most every five minutes; new incidents are limited to one
+notice per minute. The setting can disable these notices. They are in-app notices,
+not operating-system push notifications while Obsidian is suspended.
+
 Deletion propagation is **off by default**. When enabled, it applies only to
 two-way rules. Local note deletions send a normal WebDAV `DELETE`; OpenCloud
 manages its own trash and retention. The plugin creates no new custom remote

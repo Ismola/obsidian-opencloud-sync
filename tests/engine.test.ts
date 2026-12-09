@@ -45,7 +45,7 @@ test('concurrent transfers report status per file and notify only changed paths'
   const releases=new Map<string,()=>void>();
   engine.client.upload=async(path,...rest)=>{await new Promise<void>(resolve=>releases.set(path,resolve));return original(path,...rest);};
   const syncing=engine.sync();
-  for(let i=0;!releases.has('b.md')&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  for(let i=0;releases.size<2&&i<1000;i++)await new Promise(resolve=>setTimeout(resolve,1));
   assert.equal(releases.size,2);
   assert.equal(engine.fileStatus((await local.stat('a.md'))!),'syncing');assert.equal(engine.fileStatus((await local.stat('b.md'))!),'syncing');
   releases.get('a.md')!();
