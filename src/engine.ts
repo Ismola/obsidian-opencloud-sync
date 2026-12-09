@@ -2,7 +2,7 @@ import { DavClient, DavError } from './dav';
 import { CONFLICT_DIR, Rules, safePath } from './rules';
 import { RemoteTree } from './tree';
 import { emptyState, idleProgress } from './types';
-import type { Baseline, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
+import type { Baseline, FileSyncStatus, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
 import { hash, parallel, SyncStoppedError } from './util';
 
 export function targetKey(settings:Settings):string {
@@ -12,16 +12,27 @@ export class SyncEngine {
   readonly state:State;readonly client:DavClient;readonly tree:RemoteTree;readonly rules:Rules;
   progress:Progress=idleProgress();
   private dirty=new Map<string,number>();private sequence=0;private initialized=false;
+  private transferring=new Set<string>();
   private active:Promise<void>|null=null;private disposed=false;private started=0;
   constructor(readonly settings:Settings,password:string,private local:LocalVault,transport:Transport,
-    saved:State|undefined,private persist:(state:State)=>Promise<void>,private notify:(progress:Progress)=>void=()=>{}) {
+    saved:State|undefined,private persist:(state:State)=>Promise<void>,private notify:(progress:Progress)=>void=()=>{},
+    private fileChanged:(path:string)=>void=()=>{}) {
     this.rules=new Rules(settings.rules,local.excludedPrefixes??[]);
     this.state=saved?.version===1&&saved.target===targetKey(settings)?saved:emptyState(targetKey(settings));
     this.client=new DavClient(settings,password,transport,()=>this.emit());
     this.tree=new RemoteTree(this.client,this.state,this.rules);
     this.progress.lastSuccess=this.state.lastSuccess;
   }
-  mark(path:string):void {safePath(path);if(this.rules.mode(path)!=='ignore')this.dirty.set(path,++this.sequence);}
+  mark(path:string):void {safePath(path);if(this.rules.mode(path)!=='ignore'){this.dirty.set(path,++this.sequence);this.fileChanged(path);}}
+  fileStatus(entry:LocalEntry):FileSyncStatus {
+    const path=entry.path;
+    if(!this.rules.download(path)&&!this.rules.upload(path,entry.embedded))return 'excluded';
+    if(this.state.conflicts[path])return 'conflict';
+    if(this.transferring.has(path))return 'syncing';
+    const base=this.state.baselines[path];const remote=this.tree.files.get(path);
+    if(!base||this.dirty.has(path)||base.mtime!==entry.mtime||base.size!==entry.size||!remote||remote.etag!==base.etag)return 'unsynced';
+    return 'synced';
+  }
   private emit():void {
     this.progress.requests=this.client?.requests??0;this.progress.bytes=this.client?.bytes??0;
     this.progress.elapsedMs=this.started?performance.now()-this.started:0;
@@ -84,7 +95,7 @@ export class SyncEngine {
           if(this.disposed)throw new SyncStoppedError();
           try {
             if(await this.reconcile(path,complete)===false){this.progress.total--;return;}
-            if(this.dirty.get(path)===revision)this.dirty.delete(path);this.progress.done++;this.emit();
+            if(this.dirty.get(path)===revision)this.dirty.delete(path);this.fileChanged(path);this.progress.done++;this.emit();
           } catch(error){if(error instanceof DavError&&[409,412].includes(error.status))this.tree.invalidate();throw error;}
         });
         if(!complete&&needsSave&&(!lastCheckpoint||performance.now()-lastCheckpoint>=5000)) {
@@ -106,6 +117,7 @@ export class SyncEngine {
     const info=await this.local.stat(path);
     if(info)this.state.baselines[path]={hash:contentHash,etag,mtime:info.mtime,size:info.size};
     delete this.state.conflicts[path];
+    this.fileChanged(path);
   }
   private async cleanupConflicts():Promise<void> {
     const legacy=this.state.conflictCleanupVersion!==1;
@@ -166,6 +178,10 @@ export class SyncEngine {
     if(!localChanged&&(local.mtime!==base.mtime||local.size!==base.size))await this.baseline(path,localHash,remote.etag);
   }
   private async push(path:string,expectedHash:string,etag?:string):Promise<void> {
+    this.transferring.add(path);this.fileChanged(path);
+    try{await this.pushInternal(path,expectedHash,etag);}finally{this.transferring.delete(path);this.fileChanged(path);}
+  }
+  private async pushInternal(path:string,expectedHash:string,etag?:string):Promise<void> {
     this.progress.phase='uploading';this.progress.current=path;this.emit();
     const content=await this.local.read(path);if(await hash(content)!==expectedHash){this.mark(path);return;}
     const uploaded=await this.client.upload(path,content,etag);this.tree.record(uploaded);
@@ -176,6 +192,10 @@ export class SyncEngine {
     this.progress.uploads++;
   }
   private async pull(path:string,etag:string,expectedLocalHash:string|null):Promise<void> {
+    this.transferring.add(path);this.fileChanged(path);
+    try{await this.pullInternal(path,etag,expectedLocalHash);}finally{this.transferring.delete(path);this.fileChanged(path);}
+  }
+  private async pullInternal(path:string,etag:string,expectedLocalHash:string|null):Promise<void> {
     this.progress.phase='downloading';this.progress.current=path;this.emit();
     const content=await this.client.download(path,etag);const current=await this.local.stat(path);
     if((expectedLocalHash===null&&current)||(expectedLocalHash!==null&&(!current||await hash(await this.local.read(path))!==expectedLocalHash))) {
@@ -201,7 +221,7 @@ export class SyncEngine {
       copyPath=CONFLICT_DIR+'/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'/'+filename;
       await this.local.write(copyPath,bytes);
     }
-    this.state.conflicts[path]={path,localHash,remoteEtag:etag,copyPath,at:Date.now()};this.emit();
+    this.state.conflicts[path]={path,localHash,remoteEtag:etag,copyPath,at:Date.now()};this.fileChanged(path);this.emit();
   }
   async resolve(path:string,choice:'local'|'remote'):Promise<void> {
     if(this.running)throw new Error('Wait for the current sync to finish.');
@@ -237,7 +257,7 @@ export class SyncEngine {
     const previous=this.state.conflicts[path];
     delete this.state.conflicts[path];this.mark(path);this.tree.invalidate();await this.sync();
     if(this.progress.phase==='error'&&previous&&!this.state.conflicts[path]) {
-      this.state.conflicts[path]=previous;await this.persist(this.state);this.emit();
+      this.state.conflicts[path]=previous;this.fileChanged(path);await this.persist(this.state);this.emit();
     } else if(this.progress.phase!=='error') {
       if(previous?.copyPath)(this.state.resolvedCopies??=[]).push(previous.copyPath);
       await this.persist(this.state);await this.cleanupConflicts();await this.persist(this.state);

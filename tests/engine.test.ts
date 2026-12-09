@@ -14,6 +14,53 @@ function fixture(saved?:State,config:Settings=settings(),remote=new MemoryDav(),
 }
 async function success(engine:SyncEngine):Promise<void>{await engine.sync();assert.notEqual(engine.progress.phase,'error',engine.progress.error);}
 
+test('file status uses cached metadata without reads or requests and notices pending edits',async()=>{
+  const {engine,local,remote}=fixture();local.set('note.md','note');
+  assert.equal(engine.fileStatus((await local.stat('note.md'))!),'unsynced');
+  await success(engine);local.reads=0;remote.reset();
+  const note=(await local.stat('note.md'))!;
+  for(let i=0;i<1000;i++)assert.equal(engine.fileStatus(note),'synced');
+  assert.equal(local.reads,0);assert.equal(remote.calls.length,0);
+  local.set('note.md','edited');assert.equal(engine.fileStatus((await local.stat('note.md'))!),'unsynced');
+  engine.mark('note.md');await success(engine);assert.equal(engine.fileStatus((await local.stat('note.md'))!),'synced');
+  engine.mark('note.md');assert.equal(engine.fileStatus((await local.stat('note.md'))!),'unsynced');
+  await success(engine);const cached=engine.tree.files.get('note.md')!;
+  engine.tree.record({...cached,etag:'"new-remote-version"'});assert.equal(engine.fileStatus((await local.stat('note.md'))!),'unsynced');
+});
+test('file status distinguishes conflicts and files excluded by upload and embedding rules',async()=>{
+  const {engine,local,remote}=fixture();local.set('note.md','local');remote.set('note.md','remote');
+  local.set('unused.png','image');local.set('embedded.png','image',true);local.set('other.pdf','pdf');
+  assert.equal(engine.fileStatus((await local.stat('unused.png'))!),'excluded');
+  assert.equal(engine.fileStatus((await local.stat('other.pdf'))!),'excluded');
+  assert.equal(engine.fileStatus((await local.stat('embedded.png'))!),'unsynced');
+  await success(engine);assert.equal(engine.fileStatus((await local.stat('note.md'))!),'conflict');
+  assert.equal(engine.fileStatus((await local.stat('embedded.png'))!),'synced');
+  await engine.resolve('note.md','remote');assert.equal(engine.fileStatus((await local.stat('note.md'))!),'synced');
+});
+test('concurrent transfers report status per file and notify only changed paths',async()=>{
+  const local=new MemoryVault();const remote=new MemoryDav();const events:string[]=[];
+  local.set('a.md','a');local.set('b.md','b');
+  const engine=new SyncEngine(settings(),'fake',local,remote.transport,undefined,async()=>{},()=>{},path=>events.push(path));
+  const original=engine.client.upload.bind(engine.client);
+  const releases=new Map<string,()=>void>();
+  engine.client.upload=async(path,...rest)=>{await new Promise<void>(resolve=>releases.set(path,resolve));return original(path,...rest);};
+  const syncing=engine.sync();
+  for(let i=0;!releases.has('b.md')&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(releases.size,2);
+  assert.equal(engine.fileStatus((await local.stat('a.md'))!),'syncing');assert.equal(engine.fileStatus((await local.stat('b.md'))!),'syncing');
+  releases.get('a.md')!();
+  for(let i=0;engine.fileStatus((await local.stat('a.md'))!)!=='synced'&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(engine.fileStatus((await local.stat('a.md'))!),'synced');assert.equal(engine.fileStatus((await local.stat('b.md'))!),'syncing');
+  releases.get('b.md')!();await syncing;assert.equal(engine.fileStatus((await local.stat('b.md'))!),'synced');
+  assert.ok(events.includes('a.md'));assert.ok(events.includes('b.md'));
+  await success(engine); // Refresh the directory ETag changed by these uploads.
+  events.length=0;await success(engine);assert.deepEqual(events,[]);
+});
+test('a failed transfer leaves the file unsynchronized instead of stuck in progress',async()=>{
+  const {engine,local}=fixture();local.set('note.txt','note');engine.client.upload=async()=>{throw new Error('Network unavailable');};
+  await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(engine.fileStatus((await local.stat('note.txt'))!),'unsynced');
+});
+
 test('default rules are MD/TXT both ways and embedded images upload only',()=>{
   const rules=new Rules(settings().rules);
   assert.equal(rules.mode('Notes/note.MD'),'both');assert.equal(rules.mode('plain.txt'),'both');

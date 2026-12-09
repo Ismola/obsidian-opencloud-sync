@@ -6,10 +6,12 @@ import { ObsidianVault } from './local';
 import { SyncSettingsTab } from './settings';
 import { SyncStatusView, VIEW_TYPE } from './view';
 import { Rules } from './rules';
+import { ExplorerStatus } from './explorer';
 
 export default class OpenCloudSync extends Plugin {
   settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
   progress:Progress=idleProgress();local!:ObsidianVault;
+  private explorer:ExplorerStatus|undefined;
   history:{at:number;phase:string;path:string}[]=[];
   private status!:HTMLElement;private timer:number|undefined;private debounce:number|undefined;
   private renderTimer:number|undefined;private lastEvent='';private stopping=false;
@@ -28,6 +30,7 @@ export default class OpenCloudSync extends Plugin {
     this.addCommand({id:'toggle-sync',name:'Pause or resume sync',callback:()=>void this.toggle()});
     this.addSettingTab(new SyncSettingsTab(this.app,this));
     this.local=new ObsidianVault(this.app,path=>this.changed(path));
+    this.explorer=this.addChild(new ExplorerStatus(this));
     this.registerEvent(this.app.vault.on('create',file=>{if(file instanceof TFile)this.changed(file.path);}));
     this.registerEvent(this.app.vault.on('modify',file=>{if(file instanceof TFile)this.changed(file.path);}));
     this.registerEvent(this.app.vault.on('delete',file=>{
@@ -78,7 +81,8 @@ export default class OpenCloudSync extends Plugin {
     this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
       const response=await requestUrl({...request,throw:false});
       return {status:response.status,headers:response.headers,data:response.arrayBuffer};
-    },this.saved,state=>this.persist(state),progress=>this.update(progress));
+    },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path));
+    this.explorer?.configure();
     this.armPoll();void this.syncNow();
   }
   private armPoll():void {
@@ -88,6 +92,7 @@ export default class OpenCloudSync extends Plugin {
     this.timer=window.setTimeout(()=>{void this.syncNow().finally(()=>this.armPoll());},delay);
   }
   private changed(path:string):void {
+    this.explorer?.changed(path);
     if(this.local?.applying.has(path)||!this.engine||!this.settings.enabled)return;
     this.engine.mark(path);
     if(this.debounce!==undefined)window.clearTimeout(this.debounce);
@@ -120,7 +125,7 @@ export default class OpenCloudSync extends Plugin {
     settings.concurrency=Math.max(1,Math.min(8,Number(settings.concurrency)||4));
     const next=structuredClone(settings);
     const task=this.configuration.catch(()=>undefined).then(async()=>{
-      await this.stop();this.settings=next;await this.saveData(this.settings);this.engine=null;
+      await this.stop();this.settings=next;await this.saveData(this.settings);this.engine=null;this.explorer?.configure();
       await this.start().catch(error=>this.showError(error));
     });
     this.configuration=task;await task;

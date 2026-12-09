@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **58 tests passed, 0 failed**. The suite covers:
+`npm test`: **62 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -26,6 +26,9 @@ was copied, modified, or benchmarked.
   limits, inclusive boundaries, raising/disabling limits and resuming a saved
   deletion queue without resetting the baseline. Limits do not block sync when
   deletion propagation is disabled.
+- File status from cached metadata with no reads/requests, separate concurrent
+  transfer states, conflicts, excluded files and failed uploads. Warm unchanged
+  checks send no file-status change notifications.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -152,7 +155,27 @@ pending deletions completed. A subsequent Markdown creation uploaded normally.
 The same run also covered regular MD/TXT transfers, image filtering, conflict
 copy/folder cleanup and normal WebDAV DELETE in both directions.
 
-Results, timings and bundle SHA-256: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+Results, timings and bundle SHA-256: [obsidian-desktop-0.1.4.json](../artifacts/obsidian-desktop-0.1.4.json).
+
+## Live 0.1.5 file explorer status regression
+
+The release bundle was loaded into real Obsidian with the core Files explorer.
+MD/TXT synchronization and embedded-image upload still passed against a fresh
+isolated NAS test folder. The actual DOM badges showed a warning on a conflicting
+note and returned to a green check after resolution. A paused new note showed
+pending; a PDF excluded by rules showed excluded. An intentionally held fixture
+upload showed transferring while a second new note showed pending and previously
+synchronized files retained their green checks.
+
+After releasing that upload, both notes became synchronized. The actual
+**File explorer status icons** switch was turned off and on, with
+**Save and reconnect** each time: all badges disappeared and reappeared, and the
+saved boolean matched each selection. Renaming a file updated its row status
+without duplicate badges. The screenshot shows the actual explorer and dashboard,
+not a mockup. The icon renderer only uses existing DOM rows and in-memory metadata.
+
+Results and bundle SHA-256: [obsidian-desktop.json](../artifacts/obsidian-desktop.json).
+Screenshot: [file explorer status](images/explorer-file-status.png).
 
 ## Saved WebDAV contract checks
 
@@ -179,6 +202,8 @@ in that output is a redaction; the requests actually targeted the NAS.
   still require listing those children.
 - The synchronization settings do not enable background operation after a
   mobile OS suspends Obsidian.
+- File badges decorate Obsidian's core Files explorer. Alternative file-explorer
+  plugins are not automatically decorated.
 - Default bilateral formats are MD/TXT. Advanced rules may permit binary
   downloads; binary overwrites retain local backup copies, while MD/TXT writes
   use Obsidian's atomic text-processing API.

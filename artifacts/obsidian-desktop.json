@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.4",
-  "bundleSha256": "a0e9d334d113efd12bb3f262a5a116e90b00f06c000d988f107d87fe2d4e2323",
+  "pluginVersion": "0.1.5",
+  "bundleSha256": "6546b38b1c526e5b80208395c9ce45e60d034e6803637f43187fa387dd34d375",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 7944
+      "elapsedMs": 13436
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2052
+      "elapsedMs": 2156
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 2969
+      "elapsedMs": 1262
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 3380
+      "elapsedMs": 2309
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 1864
+      "elapsedMs": 2772
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2946
+      "elapsedMs": 2799
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -37,6 +37,10 @@
     },
     {
       "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "explorer_conflict_icon",
       "passed": true
     },
     {
@@ -48,32 +52,23 @@
       "passed": true
     },
     {
-      "name": "obsidian_deletion_sends_normal_webdav_delete",
-      "plugin_trash_copy": false,
-      "opencloud_manages_retention": true,
-      "elapsedMs": 3580
-    },
-    {
-      "name": "nas_deletion_propagates_to_obsidian_trash",
+      "name": "explorer_resolution_restores_synchronized_icon",
       "passed": true
     },
     {
-      "name": "configured_bulk_deletion_limit_preserves_notes",
-      "passed": true,
-      "missing_notes": 12,
-      "limit": 5
-    },
-    {
-      "name": "invalid_bulk_deletion_limits_rejected",
+      "name": "explorer_pending_and_excluded_icons",
       "passed": true
     },
     {
-      "name": "settings_ui_disables_limit_and_resumes_all_pending_deletions",
-      "passed": true,
-      "deleted_notes": 12
+      "name": "explorer_simultaneous_synchronized_uploading_and_pending_icons",
+      "passed": true
     },
     {
-      "name": "automatic_upload_continues_after_bulk_deletions",
+      "name": "explorer_status_settings_switch_removes_and_restores_icons",
+      "passed": true
+    },
+    {
+      "name": "explorer_rename_updates_without_duplicate_icons",
       "passed": true
     },
     {

@@ -18,6 +18,7 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
 - Lets you create ordered extension or regular-expression rules with **both
   ways**, **upload only**, **download only**, and **exclude** directions.
 - Shows progress, request counts, uploads, downloads, recent activity and conflicts.
+- Adds optional per-file synchronization icons to Obsidian's Files explorer.
 - Preserves conflicting versions and offers explicit local/remote resolution.
 - Keeps credentials in the **Obsidian keychain** rather than plugin settings.
 
@@ -63,6 +64,29 @@ for your first connection. Run one synchronization tool per vault.
 The first sync discovers matching remote files and reconciles existing local
 files. If both sides have different content without a common baseline, neither
 version is silently overwritten: a conflict is shown instead.
+
+## File explorer status
+
+Small icons beside each file show its OpenCloud state:
+
+| Icon | Meaning |
+| --- | --- |
+| Green check | Synchronized with the last verified NAS version |
+| Animated arrows | This file is transferring |
+| Amber cloud with a slash | Not synchronized or awaiting verification |
+| Warning triangle | Conflict requiring a choice in the dashboard |
+| Gray minus | Excluded by file rules, including unreferenced upload-only images |
+
+Hover over an icon for its text label. The indicators use cached sync metadata;
+they make no additional NAS requests and do not read or hash file contents.
+They show the last known state, rather than a guarantee about server changes
+that have not been checked yet.
+
+Use **File explorer status icons** in plugin settings to show or hide them, then
+select **Save and reconnect**. This switch defaults to on, including upgrades.
+It changes the display without changing which files synchronize.
+
+![Per-file OpenCloud status in the Files explorer](docs/images/explorer-file-status.png)
 
 ## Rules and images
 

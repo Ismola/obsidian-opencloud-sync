@@ -1,4 +1,12 @@
 .opencloud-sync-status{cursor:pointer}
+.ocs-has-file-status > .nav-file-title-content{flex:1;min-width:0}
+.ocs-file-status{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-inline-start:auto;padding-inline-start:6px;color:var(--text-muted)}
+.ocs-file-status svg{width:13px;height:13px;stroke-width:2}
+.ocs-file-status[data-ocs-status=synced]{color:var(--text-success)}
+.ocs-file-status[data-ocs-status=syncing]{color:var(--interactive-accent)}
+.ocs-file-status[data-ocs-status=unsynced],.ocs-file-status[data-ocs-status=conflict]{color:var(--text-warning)}
+.ocs-file-status[data-ocs-status=syncing] svg{animation:ocs-spin 1.5s linear infinite}
+@media(prefers-reduced-motion:reduce){.ocs-file-status[data-ocs-status] svg{animation:none}}
 .opencloud-sync-panel{padding:24px;max-width:1000px;margin:auto;container-type:inline-size}
 .ocs-header{display:flex;gap:16px;align-items:center;margin-bottom:24px}
 .ocs-header h2{margin:0}.ocs-header p{margin:4px 0 0}

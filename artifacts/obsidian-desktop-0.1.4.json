@@ -1,0 +1,89 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.4",
+  "bundleSha256": "a0e9d334d113efd12bb3f262a5a116e90b00f06c000d988f107d87fe2d4e2323",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 7944
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 2052
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 2969
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 3380
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 1864
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2946
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "obsidian_deletion_sends_normal_webdav_delete",
+      "plugin_trash_copy": false,
+      "opencloud_manages_retention": true,
+      "elapsedMs": 3580
+    },
+    {
+      "name": "nas_deletion_propagates_to_obsidian_trash",
+      "passed": true
+    },
+    {
+      "name": "configured_bulk_deletion_limit_preserves_notes",
+      "passed": true,
+      "missing_notes": 12,
+      "limit": 5
+    },
+    {
+      "name": "invalid_bulk_deletion_limits_rejected",
+      "passed": true
+    },
+    {
+      "name": "settings_ui_disables_limit_and_resumes_all_pending_deletions",
+      "passed": true,
+      "deleted_notes": 12
+    },
+    {
+      "name": "automatic_upload_continues_after_bulk_deletions",
+      "passed": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

@@ -15,6 +15,9 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   be interpreted as deletions. Never traverse outside the configured remote root.
 - Keep progress, request counts, transfers, conflicts and last successful sync
   visible in the status view. Do not put credentials or file contents in logs.
+- Explorer status icons are optional and on by default. Derive them from cached
+  metadata without file reads or extra NAS requests. Batch changed row updates,
+  avoid whole-vault scans on progress ticks and clean up observers/icons on unload.
 
 ## Data integrity
 

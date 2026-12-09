@@ -87,6 +87,11 @@ def wait_for(fn, seconds=40):
     raise AssertionError('Timeout waiting for propagation: '+json.dumps(status))
 
 
+def wait_badge(path, status):
+    expression='(()=>{const row=[...document.querySelectorAll(".nav-file-title[data-path]")].find(el=>el.dataset.path==='+json.dumps(path)+');return row?.querySelector(".ocs-file-status")?.dataset.ocsStatus;})()'
+    wait_for(lambda: evaluate(expression)==status)
+
+
 def screenshot(name, width=None):
     sock = websocket.create_connection(page()['webSocketDebuggerUrl'], suppress_origin=True, timeout=15)
     try:
@@ -207,6 +212,9 @@ assert (VAULT/'local-note.md').read_bytes()==b'LOCAL CONFLICT\n'
 conflict=evaluate('app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]')
 assert (VAULT/conflict['copyPath']).read_bytes()==b'REMOTE CONFLICT\n'
 record('automatic_conflict_preserves_both_versions',passed=True)
+if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+    wait_badge('local-note.md','conflict')
+    record('explorer_conflict_icon',passed=True)
 wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("local-note.md","local");return true;})()')
 wait_for(lambda: remote('GET','local-note.md').content==b'LOCAL CONFLICT\n')
@@ -214,6 +222,9 @@ record('visual_conflict_resolution_engine',passed=True)
 assert not (VAULT/conflict['copyPath']).exists()
 assert not (VAULT/'OpenCloud sync conflicts').exists()
 record('resolved_conflict_copy_and_empty_root_removed',passed=True)
+if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+    wait_badge('local-note.md','synced')
+    record('explorer_resolution_restores_synchronized_icon',passed=True)
 
 if os.environ.get('OCS_DELETE_FIXTURE'):
     evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')
@@ -271,6 +282,47 @@ if os.environ.get('OCS_BULK_DELETE_FIXTURE'):
     evaluate('(async()=>{await app.vault.create("after-bulk.md","Still synchronizing\\n");return true;})()')
     wait_for(lambda: remote('GET','after-bulk.md').content==b'Still synchronizing\n')
     record('automatic_upload_continues_after_bulk_deletions',passed=True)
+
+if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
+    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus') is True
+    wait_badge('local-note.md','synced')
+    wait_badge('local-text.txt','synced')
+    wait_badge('pasted.png','synced')
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false});await app.vault.create("not-synced.md","Pending note\\n");await app.vault.create("excluded.pdf","Excluded fixture");return true;})()')
+    wait_badge('not-synced.md','unsynced')
+    wait_badge('excluded.pdf','excluded')
+    record('explorer_pending_and_excluded_icons',passed=True)
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
+    wait_badge('not-synced.md','synced')
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    # Hold just this fixture's upload to observe overlapping row states.
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.upload.bind(c);c.upload=async(path,...rest)=>{if(path==='in-progress.md')await new Promise(resolve=>window.__releaseStatusUpload=resolve);return original(path,...rest);};return true;})()''')
+    evaluate('(async()=>{await app.vault.create("in-progress.md","Upload in progress\\n");return true;})()')
+    wait_badge('in-progress.md','syncing')
+    evaluate('(async()=>{await app.vault.create("waiting.md","Waiting note\\n");return true;})()')
+    wait_badge('waiting.md','unsynced')
+    screenshot('explorer-file-status.png',1200)
+    record('explorer_simultaneous_synchronized_uploading_and_pending_icons',passed=True)
+    evaluate('(()=>{window.__releaseStatusUpload();return true;})()')
+    wait_badge('in-progress.md','synced')
+    wait_badge('waiting.md','synced')
+    # Exercise the actual settings switch and Save and reconnect button.
+    for enabled in [False, True]:
+        evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+        wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="File explorer status icons")'))
+        evaluate('''(()=>{const root=app.setting.activeTab.containerEl;const row=[...root.querySelectorAll('.setting-item')].find(r=>r.querySelector('.setting-item-name')?.textContent==='File explorer status icons');row.querySelector('.checkbox-container').click();[...root.querySelectorAll('button')].find(b=>b.textContent==='Save and reconnect').click();return true;})()''')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].settings.showFileStatus')==enabled)
+        if enabled:
+            wait_badge('local-note.md','synced')
+        else:
+            wait_for(lambda: evaluate('document.querySelectorAll(".ocs-file-status").length')==0)
+        assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return (await p.loadData()).showFileStatus;})()')==enabled
+    evaluate('(()=>{app.setting.close();return true;})()')
+    record('explorer_status_settings_switch_removes_and_restores_icons',passed=True)
+    evaluate('(async()=>{await app.vault.rename(app.vault.getAbstractFileByPath("waiting.md"),"renamed.md");return true;})()')
+    wait_badge('renamed.md','synced')
+    assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
+    record('explorer_rename_updates_without_duplicate_icons',passed=True)
 
 wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
 evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].syncNow();await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
