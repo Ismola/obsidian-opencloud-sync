@@ -85,6 +85,23 @@ test('a new local note recreates a parent removed while this client was offline'
   assert.equal(local.files.has('folder/old.md'),false);
 });
 
+test('an offline upload after a nested NAS folder move invalidates every missing ancestor',async()=>{
+  const remote=new MemoryDav(),local=new MemoryVault();remote.set('old/deep/nested/old.md','old');
+  const transport:Transport=async request=>{
+    const path=request.method==='MOVE'?relative(request.headers.Destination!,remote):relative(request.url,remote);
+    const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
+    if(['MOVE','MKCOL','PUT'].includes(request.method)&&!remote.dirs.has(parent))return {status:409,headers:{},data:new ArrayBuffer(0)};
+    return remote.transport(request);
+  };
+  const config=settings();config.syncDeletions=true;
+  const engine=new SyncEngine(config,'fake',local,transport,undefined,async()=>{});await ok(engine);
+  remote.set('moved/old.md','old');remote.remove('old/deep/nested/old.md');
+  for(const path of ['old/deep/nested','old/deep','old']){remote.dirs.delete(path);remote.tags.delete(path);}remote.touch('');
+  local.set('old/deep/nested/new.md','offline new note');engine.mark('old/deep/nested/new.md');
+  await ok(engine);assert.equal(decode(remote.files.get('old/deep/nested/new.md')!),'offline new note');
+  assert.equal(local.files.has('old/deep/nested/old.md'),false);assert.equal(engine.pending,0);
+});
+
 test('Pause interrupts Retry-After and a shared cooldown prevents new requests',async()=>{
   let calls=0;
   const client=new DavClient(settings(),'fake',async()=>{calls++;return {status:429,headers:{'retry-after':'30'},data:new ArrayBuffer(0)};});
@@ -125,10 +142,12 @@ test('repeated 412 on one hot file does not block other files and resumes after 
   const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async state=>{saved=structuredClone(state);});
   await engine.sync();assert.equal(engine.progress.phase,'retrying');assert.equal(attempts,3);
   assert.equal(local.files.size,100);assert.deepEqual(saved?.pendingPaths,['hot.md']);
-  assert.ok(saved?.directories['']);assert.equal(engine.progress.error,'');
+  assert.ok(saved?.directories['']);assert.match(engine.progress.error,/HTTP 412.*GET \/hot.md/);
+  assert.deepEqual(engine.pendingDetails,[{path:'hot.md',reason:engine.progress.error,attempts:3}]);
+  await engine.sync();assert.equal(engine.pendingDetails[0]?.attempts,6);
   hot=false;
   const restarted=new SyncEngine(settings(),'fake',local,transport,saved,async()=>{});await ok(restarted);
-  assert.equal(local.text('hot.md'),'hot note');assert.equal(local.files.size,101);assert.equal(restarted.pending,0);
+  assert.equal(local.text('hot.md'),'hot note');assert.equal(local.files.size,101);assert.equal(restarted.pending,0);assert.deepEqual(restarted.pendingDetails,[]);
 });
 
 test('the persistent queue preserves same-timestamp edits across an offline restart',async()=>{

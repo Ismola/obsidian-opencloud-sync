@@ -31,6 +31,8 @@ export interface State {
   discovery?: Discovery;
   conflictCleanupVersion?:1; resolvedCopies?:string[];
   pendingPaths?:string[];
+  pendingFolders?:string[];
+  managedFolders?:string[];
 }
 export function emptyState(target: string): State {
   return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0,conflictCleanupVersion:1,resolvedCopies:[]};
@@ -40,6 +42,7 @@ export interface LocalVault {
   list(): LocalEntry[]; stat(path: string): Promise<LocalEntry | null>;
   read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null): Promise<void>;
   trash(path: string): Promise<void>; embedded(path: string): boolean;
+  removeEmptyFolder?(path:string):Promise<boolean>;
   cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
 }
 export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }

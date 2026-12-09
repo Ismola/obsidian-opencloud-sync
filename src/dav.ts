@@ -137,8 +137,11 @@ export class DavClient {
     try{await create;}finally{this.ensuring.delete(path);}
   }
   forgetParent(path:string):void {
-    const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
+    let parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
     if(parent)for(const directory of this.ensured)if(directory===parent||directory.startsWith(parent+'/'))this.ensured.delete(directory);
+    // A NAS move may remove the entire branch. Keeping an ensured ancestor
+    // would make every attempt to recreate its children fail with HTTP 409.
+    while(parent){this.ensured.delete(parent);parent=parent.includes('/')?parent.slice(0,parent.lastIndexOf('/')):'';}
   }
   private parse(response:TransferResponse, directory:string):RemoteEntry[] {
     const xml=new TextDecoder().decode(response.data);

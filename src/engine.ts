@@ -15,6 +15,9 @@ export class SyncEngine {
   private localDirty=new Set<string>();
   private transferring=new Set<string>();
   private recheck=new Set<string>();
+  private folders=new Set<string>();
+  private managedFolders=new Set<string>();
+  private retryReasons=new Map<string,{reason:string;attempts:number}>();
   private active:Promise<void>|null=null;private disposed=false;private started=0;
   constructor(readonly settings:Settings,password:string,private local:LocalVault,transport:Transport,
     saved:State|undefined,private persist:(state:State)=>Promise<void>,private notify:(progress:Progress)=>void=()=>{},
@@ -23,6 +26,9 @@ export class SyncEngine {
     this.state=saved?.version===1&&saved.target===targetKey(settings)?saved:emptyState(targetKey(settings));
     this.client=new DavClient(settings,password,transport,()=>this.emit());
     this.tree=new RemoteTree(this.client,this.state,this.rules);
+    for(const path of this.state.managedFolders??[]){safePath(path);if(!this.rules.skipDirectory(path))this.managedFolders.add(path);}
+    for(const path of Object.keys(this.state.baselines))if(this.rules.mode(path)==='both')this.rememberParents(path);
+    for(const path of this.state.pendingFolders??[]){safePath(path);if(!this.rules.skipDirectory(path))this.folders.add(path);}
     this.progress.lastSuccess=this.state.lastSuccess;
     for(const path of this.state.pendingPaths??[])this.mark(path);
   }
@@ -65,11 +71,17 @@ export class SyncEngine {
   stop():void {this.disposed=true;this.client.stop();}
   get running():boolean{return this.active!==null;}
   get pending():number{return this.dirty.size;}
+  get pendingFolders():number{return this.settings.syncDeletions?this.folders.size:0;}
+  get pendingDetails():{path:string;reason:string;attempts:number}[] {
+    const result=[];
+    for(const path of this.dirty.keys()){result.push({path,...this.retryReasons.get(path)??{reason:'Local changes queued for the next check.',attempts:0}});if(result.length===10)break;}
+    return result;
+  }
   async flush():Promise<void>{await this.active;}
   async checkpoint():Promise<void>{if(this.dirty.size){if(this.persistQueue)await this.persistQueue(this.state.target,[...this.dirty.keys()]);else await this.save();}}
   private async cycle():Promise<void> {
     this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
-    let needsSave=!this.initialized||this.dirty.size>0;
+    let needsSave=!this.initialized||this.dirty.size>0||this.pendingFolders>0;
     let lastCheckpoint=0;
     const deferred=new Set<string>();let lastFailure='';let transientFailures=0;
     try {
@@ -87,6 +99,7 @@ export class SyncEngine {
         this.progress.scanComplete=complete;this.progress.foldersPending=this.state.discovery?.pending.length??0;
         this.progress.discovered=this.tree.files.size;
         for(const path of scan.changed)this.mark(path,false);
+        if(complete)for(const path of scan.removedDirectories??[])this.queueFolder(path);
         const jobs=[...this.dirty.entries()].filter(([path])=>!deferred.has(path));this.progress.total+=jobs.length;
         needsSave ||= jobs.length>0;
         // Only complete discovery can authorize any deletion, including local
@@ -102,13 +115,15 @@ export class SyncEngine {
             let reconciled:void|false=undefined;
             for(let attempt=0;attempt<3;attempt++)try{reconciled=await this.reconcile(path,complete);break;}catch(error){
               if(!(error instanceof DavError)||![409,412].includes(error.status))throw error;
+              this.retryReasons.set(path,{reason:error.message,attempts:(this.retryReasons.get(path)?.attempts??0)+1});
               // A hot file must not cancel unrelated transfers or lose the
               // cache. Refresh a bounded number of times, then retain its job
               // for the next normal poll and for recovery after a restart.
               this.recheck.add(path);if(error.status===409)this.client.forgetParent(path);
-              if(attempt===2){deferred.add(path);this.fileChanged(path);return;}
+              if(attempt===2){deferred.add(path);lastFailure=error.message;this.fileChanged(path);return;}
             }
             if(reconciled===false){this.progress.total--;return;}
+            this.retryReasons.delete(path);
             if(this.dirty.get(path)===revision){this.dirty.delete(path);this.localDirty.delete(path);}this.fileChanged(path);this.progress.done++;this.emit();
           } catch(error){
             if(error instanceof DavError&&(error.transient||error.metadataInvalid)) {
@@ -116,6 +131,7 @@ export class SyncEngine {
               // fresh validator next time, without advancing its old baseline.
               this.recheck.add(path);deferred.add(path);this.progress.failed++;
               lastFailure=error.message;this.progress.error=lastFailure;
+              this.retryReasons.set(path,{reason:error.message,attempts:(this.retryReasons.get(path)?.attempts??0)+1});
               // Rotate failed jobs behind work not yet attempted. A widespread
               // outage has a bounded request budget and cannot starve healthy
               // files by retrying the same failing prefix on every cycle.
@@ -136,13 +152,46 @@ export class SyncEngine {
         }
       } while(!complete);
       if(this.disposed)throw new SyncStoppedError();
-      if(!this.dirty.size){this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;}
-      this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.progress.error=lastFailure;
+      lastFailure=await this.cleanupFolders()||lastFailure;
+      if(!this.dirty.size&&!this.pendingFolders){this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;}
+      this.progress.phase=this.dirty.size||this.pendingFolders?'retrying':'idle';this.progress.current='';this.progress.error=lastFailure;
     } catch(error) {
       this.progress.phase=error instanceof SyncStoppedError?'paused':'error';this.progress.error=error instanceof SyncStoppedError?'':error instanceof Error?error.message:'Synchronization failed.';
     } finally {if(needsSave)await this.save();this.emit();}
   }
-  private async save():Promise<void>{this.state.pendingPaths=[...this.dirty.keys()];await this.persist(this.state);}
+  private async save():Promise<void>{this.state.pendingPaths=[...this.dirty.keys()];this.state.pendingFolders=[...this.folders];this.state.managedFolders=[...this.managedFolders];await this.persist(this.state);}
+  private rememberParents(path:string):void {
+    while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));if(this.managedFolders.has(path))break;if(!this.rules.skipDirectory(path))this.managedFolders.add(path);}
+  }
+  private queueFolder(path:string):void {
+    if(this.settings.syncDeletions&&this.local.removeEmptyFolder&&!this.folders.has(path)&&this.managedFolders.has(path)&&!this.rules.skipDirectory(path))this.folders.add(path);
+  }
+  private queueParents(path:string):void {
+    this.rememberParents(path);
+    while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));this.queueFolder(path);}
+  }
+  private async cleanupFolders():Promise<string> {
+    if(!this.settings.syncDeletions||!this.local.removeEmptyFolder)return '';
+    let failure='';let errors=0;
+    // Deepest first; never walk the vault or re-probe unchanged directories.
+    for(const path of [...this.folders].sort((a,b)=>b.split('/').length-a.split('/').length)) {
+      if(this.disposed)throw new SyncStoppedError();
+      try {
+        // A complete cached tree avoids an extra probe for retained parents.
+        // Missing candidates need a confirmed 404, including after a restart.
+        if(!this.state.directories[path]&&!await this.client.stat(path)) {
+          if(await this.local.removeEmptyFolder(path))this.managedFolders.delete(path);
+          else if([...this.folders].some(child=>child.startsWith(path+'/')))continue;
+        }
+        this.folders.delete(path);
+      } catch(error) {
+        if(!(error instanceof DavError)||(!error.transient&&!error.metadataInvalid))throw error;
+        this.progress.failed++;failure=error.message;
+        if(++errors>=Math.max(4,this.settings.concurrency))break;
+      }
+    }
+    return failure;
+  }
   private async currentHash(path:string,entry:LocalEntry,base?:Baseline):Promise<string> {
     if(base&&base.mtime===entry.mtime&&base.size===entry.size&&!this.localDirty.has(path))return base.hash;
     return hash(await this.local.read(path));
@@ -150,6 +199,7 @@ export class SyncEngine {
   private async baseline(path:string,contentHash:string,etag:string):Promise<void> {
     const info=await this.local.stat(path);
     if(info)this.state.baselines[path]={hash:contentHash,etag,mtime:info.mtime,size:info.size};
+    if(info&&this.rules.mode(path)==='both')this.rememberParents(path);
     delete this.state.conflicts[path];
     this.fileChanged(path);
   }
@@ -176,7 +226,7 @@ export class SyncEngine {
     }
     if(!discoveryComplete&&!remote&&base&&this.settings.syncDeletions)return false;
     if(this.state.conflicts[path])return;
-    if(!local&&!remote) {delete this.state.baselines[path];return;}
+    if(!local&&!remote) {if(base&&discoveryComplete&&mode==='both')this.queueParents(path);delete this.state.baselines[path];return;}
     if(!local&&remote) {
       if(base&&this.settings.syncDeletions&&mode==='both') {
         if(remote.etag!==base.etag){await this.conflict(path,'',remote.etag,canDownload);return;}
@@ -193,7 +243,7 @@ export class SyncEngine {
       if(base&&this.settings.syncDeletions&&mode==='both'&&localHash===base.hash) {
         if(await hash(await this.local.read(path))!==localHash)throw new Error('A note changed during deletion. Retrying.');
         if(this.disposed)throw new SyncStoppedError();
-        await this.local.trash(path);delete this.state.baselines[path];return;
+        await this.local.trash(path);this.queueParents(path);delete this.state.baselines[path];return;
       }
       if(canUpload&&(!base||localHash!==base.hash))await this.push(path,localHash);
       return;

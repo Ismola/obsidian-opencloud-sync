@@ -63,6 +63,26 @@ export class ObsidianVault implements LocalVault {
     const file=this.app.vault.getAbstractFileByPath(path);
     if(file instanceof TFile) {this.applying.add(path);try{await this.app.fileManager.trashFile(file);}finally{this.applying.delete(path);}}
   }
+  async removeEmptyFolder(path:string):Promise<boolean> {
+    safePath(path);if(!this.allowed(path))return false;
+    const folder=this.app.vault.getAbstractFileByPath(path);
+    if(folder&&(!(folder instanceof TFolder)||folder.children.length))return false;
+    const adapter=this.app.vault.adapter;
+    if(!await adapter.exists(path))return true;
+    if(!(folder instanceof TFolder))return false;
+    // Vault children omit hidden files. Check physical contents too. Obsidian's
+    // desktop rmdir(false) rejects even empty folders, while mobile ignores the
+    // flag. Use recoverable trash, never a recursive permanent deletion: a file
+    // arriving between the check and the move must remain recoverable.
+    const empty=async()=>{const items=await adapter.list(path);return !items.files.length&&!items.folders.length;};
+    if(!await empty())return false;
+    try {await this.app.vault.trash(folder,true);} catch(error) {
+      if(!await adapter.exists(path))return true;
+      if(!await empty())return false;
+      throw error;
+    }
+    return !await adapter.exists(path);
+  }
   async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void> {
     const root=this.app.vault.getAbstractFileByPath(CONFLICT_DIR);
     if(!(root instanceof TFolder))return;

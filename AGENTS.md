@@ -44,6 +44,12 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 - Bulk remote deletion limits are user-configurable and default to 0 (unlimited),
   including upgrades. Changing this limit must preserve the synchronization cache.
 - Remote note deletion uses normal WebDAV DELETE; OpenCloud manages retention.
+  After remote moves/deletions, prune only known synced local folders confirmed
+  absent remotely, after complete discovery. Check vault and physical contents;
+  use recoverable Obsidian trash, never permanent recursive folder deletion.
+  Preserve hidden/manual/unsynced contents and persist failed folder checks.
+  Invalidate all missing upload ancestors after HTTP 409, without clearing the
+  remote tree. Show pending paths and retry reasons without extra I/O.
   Clean resolved conflict copies and empty generated folders, preserving pending
   conflicts, manual files and binary backups. Persist resolution before cleanup.
 - Test new files, offline edits, restarts, conflicts, ignored images, TXT,

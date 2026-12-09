@@ -1,5 +1,40 @@
 # Large vaults, concurrent clients and recovery
 
+## Complex vault workload in 0.1.10
+
+The default scale fixture now contains **50,000 MD/TXT notes**, **20,000 ignored
+attachments**, **5,001 folders** and **six clients** with independent vaults and
+caches. Notes span the vault root and up to **ten folder levels**. The uneven
+layout includes projects by client and year, meeting notes, journals, personal
+areas, resource collections and nested imported archives. The widest folder has
+5,001 immediate entries. Names include spaces, accents, punctuation and repeated
+index filenames in different folders. Note sizes vary from 132 to 19,732 bytes;
+frontmatter, wikilinks and embedded-image references are included as content.
+
+The workload verifies selective updates in one project without relisting unrelated
+branches; simultaneous edits; offline edits; moving a populated project; preserving
+an ignored local attachment in its former folder; and another NAS move while a
+client has a new note offline. That client restarts from its persisted queue before
+reconnecting. The report includes the folder-depth histogram, sample paths,
+per-client request/read counts, persistence cost and peak process memory.
+
+Unchanged checks still require **one request, zero local reads and zero cache
+writes per client**, independent of the deeper layout. The first scan must visit
+more directories than the older shallow fixture. Timings therefore cannot be
+compared directly with the older 250-folder workload.
+
+```sh
+npm run test:stress
+STRESS_NOTES=5000 STRESS_CLIENTS=3 STRESS_REPORT=artifacts/stress-complex-small.json npm run test:stress
+```
+
+Results: [50,000 notes / six clients](../artifacts/stress-0.1.10.json) and
+[smaller CI-equivalent workload](../artifacts/stress-complex-small.json).
+These are real plugin engines using synthetic indexed HTTP and in-memory vaults
+in one Node process. They do not measure NAS throughput, mobile scheduling or
+Obsidian's link-resolution behavior. Actual Obsidian and NAS checks are recorded
+separately in [TESTING.md](TESTING.md).
+
 ## HTTP 500 follow-up in 0.1.7
 
 The configured transfer concurrency is now a ceiling. HTTP 429/5xx halves the

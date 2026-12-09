@@ -139,6 +139,20 @@ The limit applies only while **Propagate note deletions** is enabled and only
 after complete discovery. Incomplete or failed listings never authorize deletion.
 Renames are reconciled as a new path plus an old-path deletion when
 deletions are enabled, so a rename can temporarily leave both names present.
+After a remote folder move or deletion, obsolete synced folders are removed
+locally from the deepest folder upwards, after complete discovery and a confirmed
+remote absence. Both vault and physical contents are checked to preserve local
+images, hidden files, unsynced notes and manual child folders. Empty folders use
+Obsidian's recoverable trash, with no permanent recursive deletion. A file arriving
+during cleanup remains recoverable. Empty folders still present on the NAS
+are retained. Failed checks resume after reconnect or restart; unchanged polls
+do not scan local folders or issue extra folder requests.
+
+The dashboard lists the paths, HTTP operations and failed attempt counts for up
+to ten pending files. HTTP 409/412 retries preserve the file queue and unrelated
+caches. A moved ancestor is rechecked before recreating a missing upload folder,
+so offline uploads do not remain stuck trying to create a child of a missing
+parent. Persistent server errors remain visible and retry automatically.
 
 The plugin does not provide end-to-end encryption or automatic trash retention.
 Keep independent backups before enabling deletion propagation.

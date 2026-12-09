@@ -27,7 +27,7 @@ export class SyncStatusView extends ItemView {
   }
   private renderAwakeStatus():void {
     const status=this.awake?.status??'off';
-    const labels={off:'Normal screen timeout',requesting:'Requesting screen wake lock…',active:'Screen stays awake while this tab is active',unsupported:'Keeping the screen awake is not supported on this device',unavailable:'The device did not allow keeping the screen awake',released:'The device released the screen wake lock'};
+    const labels={off:this.plugin.settings.keepScreenAwake?'Waiting for this tab to be active':'Normal screen timeout',requesting:'Activating…',active:'Active in this tab only',unsupported:'Not supported on this device',unavailable:'Blocked by the device',released:'Released by the device'};
     const label=this.contentEl.querySelector<HTMLElement>('.ocs-awake-status');
     if(label){label.textContent=labels[status];label.dataset.awakeStatus=status;}
     const retry=this.contentEl.querySelector<HTMLButtonElement>('.ocs-awake-retry');
@@ -39,31 +39,41 @@ export class SyncStatusView extends ItemView {
     const header=root.createDiv({cls:'ocs-header'});const logo=header.createDiv({cls:'ocs-logo'});setIcon(logo,'cloud-upload');
     const title=header.createDiv();title.createEl('h2',{text:'OpenCloud Sync'});title.createEl('p',{text:'Your notes, on your own cloud.',cls:'ocs-muted'});
     const actions=root.createDiv({cls:'ocs-actions'});
-    const sync=actions.createEl('button',{text:'Sync now',cls:'mod-cta'});sync.disabled=!this.plugin.settings.enabled||!!this.plugin.engine?.running;sync.onclick=()=>void this.plugin.syncNow();
-    const pause=actions.createEl('button',{text:this.plugin.settings.enabled?'Pause':'Resume'});pause.onclick=()=>void this.plugin.toggle();
-    actions.createEl('button',{text:'Settings'}).onclick=()=>this.plugin.openSettings();
-    new Setting(root).setName('Keep screen awake').addToggle(c=>c.setValue(this.plugin.settings.keepScreenAwake).onChange(enabled=>void this.plugin.setKeepScreenAwake(enabled).catch(()=>new Notice('Could not save the screen awake setting.'))));
-    const awake=root.createDiv({cls:'ocs-muted'});awake.createSpan({cls:'ocs-awake-status'});
-    const retry=awake.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
-    const state=root.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':'refresh-cw');
-    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Files are queued for retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
+    const action=(label:string,icon:string,cls='')=>{const button=actions.createEl('button',{cls});setIcon(button.createSpan({cls:'ocs-button-icon'}),icon);button.createSpan({text:label});return button;};
+    const sync=action(p.phase==='retrying'?'Retry now':'Sync now','refresh-cw','mod-cta');sync.disabled=!this.plugin.settings.enabled||!!this.plugin.engine?.running;sync.onclick=()=>void this.plugin.syncNow();
+    const pause=action(this.plugin.settings.enabled?'Pause':'Resume',this.plugin.settings.enabled?'pause':'play');pause.onclick=()=>void this.plugin.toggle();
+    const settings=action('Settings','settings','ocs-settings-button');settings.setAttribute('aria-label','Open sync settings');settings.onclick=()=>this.plugin.openSettings();
+    const summary=root.createDiv({cls:'ocs-sync-card'});
+    const state=summary.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':p.phase==='retrying'?'clock-3':'refresh-cw');
+    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Waiting to retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
     state.createEl('strong',{text:labels[p.phase]});
-    if(p.current)root.createEl('p',{text:p.current,cls:'ocs-current'});
-    if(p.error)root.createEl('p',{text:p.error,cls:'ocs-error'});
-    if(p.phase==='retrying')root.createEl('p',{text:`Files waiting to retry: ${this.plugin.engine?.pending??0}. ${p.error.includes('Missing parent ID on node')?'The affected path needs a metadata repair in OpenCloud. Its data is preserved; other files continue.':p.failed?`Files with server errors: ${p.failed}. Retries slow down while the server recovers.`:'Files changed during synchronization and will retry on the next check.'}`,cls:'ocs-muted'});
-    const progress=root.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
+    if(p.current)summary.createEl('p',{text:p.current,cls:'ocs-current'});
+    if(p.error)summary.createEl('p',{text:p.error,cls:'ocs-error'});
+    if(p.phase==='retrying') {
+      summary.createEl('p',{text:`${this.plugin.engine?.pending??0} files pending${this.plugin.engine?.pendingFolders?` · ${this.plugin.engine.pendingFolders} folders to check`:''}. Retrying automatically.`,cls:'ocs-muted'});
+      for(const item of this.plugin.engine?.pendingDetails??[]) {
+        const row=summary.createDiv({cls:'ocs-retry-file'});row.createEl('strong',{text:item.path});
+        row.createSpan({text:item.reason,cls:'ocs-muted'});
+        if(item.attempts)row.createSpan({text:`${item.attempts} failed attempts · Other files continue syncing`,cls:'ocs-muted'});
+      }
+    }
+    const progress=summary.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
     if(!p.scanComplete) {
       if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');
-      root.createEl('p',{text:`${p.foldersScanned} folders checked · ${p.foldersPending} waiting · ${p.discovered} matching files found`,cls:'ocs-muted'});
-      if(p.scanCurrent)root.createEl('p',{text:'Scanning: '+p.scanCurrent,cls:'ocs-current'});
-      root.createEl('p',{text:'Files transfer as folders are discovered. The initial scan can take time for a large Space; Pause saves progress for the next connection.',cls:'ocs-muted'});
+      summary.createEl('p',{text:`${p.foldersScanned} folders checked · ${p.foldersPending} waiting · ${p.discovered} matching files found`,cls:'ocs-muted'});
+      if(p.scanCurrent)summary.createEl('p',{text:'Scanning: '+p.scanCurrent,cls:'ocs-current'});
+      summary.createEl('p',{text:'Files transfer during discovery. Pause saves progress.',cls:'ocs-muted'});
     }
-    root.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files; discovery is still in progress.',cls:'ocs-muted'});
+    summary.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files…',cls:'ocs-muted ocs-transfer-count'});
     const metrics=root.createDiv({cls:'ocs-metrics'});
     for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
       const card=metrics.createDiv({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});
     }
     root.createEl('p',{text:p.lastSuccess?'Last check: '+new Date(p.lastSuccess).toLocaleTimeString()+' · '+(p.elapsedMs/1000).toFixed(2)+' s':'Waiting for the first successful sync.',cls:'ocs-muted'});
+    const awake=root.createDiv({cls:'ocs-awake'});
+    const wakeSetting=new Setting(awake).setName('Keep screen awake').addToggle(c=>{c.toggleEl.setAttribute('aria-label','Keep screen awake in this tab');c.setValue(this.plugin.settings.keepScreenAwake).onChange(enabled=>void this.plugin.setKeepScreenAwake(enabled).catch(()=>new Notice('Could not save the screen awake setting.')));});
+    wakeSetting.descEl.createSpan({cls:'ocs-awake-status'});
+    const retry=wakeSetting.descEl.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
     root.createEl('h3',{text:'File directions'});
     const rules=root.createDiv({cls:'ocs-policy'});
     const directions={both:'↔ Both ways',upload:'↑ Upload only',download:'↓ Download only',ignore:'Excluded'};

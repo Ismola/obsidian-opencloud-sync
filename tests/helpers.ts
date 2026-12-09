@@ -7,7 +7,8 @@ export const decode=(s:Uint8Array):string=>new TextDecoder().decode(s);
 export const settings=():Settings=>({...structuredClone(DEFAULTS),enabled:true,url:'https://test.example.com',spaceId:'storage$space',username:'test-user',remotePath:'/Test',secretName:'fake-test-secret'});
 export class MemoryVault implements LocalVault {
   files=new Map<string,{data:Uint8Array;mtime:number;embedded:boolean}>();reads=0;writes=0;clock=1;
-  set(path:string,body:string|Uint8Array,embedded=false):void {this.files.set(path,{data:typeof body==='string'?encode(body):body.slice(),mtime:++this.clock,embedded});}
+  dirs=new Set<string>();
+  set(path:string,body:string|Uint8Array,embedded=false):void {let parent=path;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));this.dirs.add(parent);}this.files.set(path,{data:typeof body==='string'?encode(body):body.slice(),mtime:++this.clock,embedded});}
   list():LocalEntry[]{return [...this.files].map(([path,e])=>({path,mtime:e.mtime,size:e.data.length,embedded:e.embedded}));}
   async stat(path:string):Promise<LocalEntry|null>{const e=this.files.get(path);return e?{path,mtime:e.mtime,size:e.data.length,embedded:e.embedded}:null;}
   async read(path:string):Promise<Uint8Array>{this.reads++;const e=this.files.get(path);if(!e)throw new Error('Missing local file');return e.data.slice();}
@@ -18,6 +19,10 @@ export class MemoryVault implements LocalVault {
     this.writes++;this.set(path,data);
   }
   async trash(path:string):Promise<void>{this.files.delete(path);}
+  async removeEmptyFolder(path:string):Promise<boolean>{
+    if(this.files.has(path)||[...this.files.keys(),...this.dirs].some(p=>p.startsWith(path+'/')))return false;
+    this.dirs.delete(path);return true;
+  }
   async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void>{
     for(const path of [...this.files.keys()]) {
       const folder=path.slice(0,path.lastIndexOf('/'));

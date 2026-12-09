@@ -1,0 +1,376 @@
+{
+  "version": "0.1.10",
+  "platform": "Node, deterministic indexed WebDAV transport; independent engine caches and in-memory vaults",
+  "notes": 50000,
+  "ignoredFiles": 20000,
+  "clients": 6,
+  "shape": {
+    "layout": "Uneven projects, journals, areas, resources, archives and attachments",
+    "folders": 5001,
+    "noteFolderDepthCounts": {
+      "0": 2500,
+      "1": 5000,
+      "2": 1000,
+      "3": 15500,
+      "4": 8000,
+      "5": 500,
+      "6": 15500,
+      "7": 500,
+      "8": 500,
+      "9": 500,
+      "10": 500
+    },
+    "maxFolderDepth": 10,
+    "maxChildrenPerFolder": 5001,
+    "unicodePaths": 50000,
+    "rootNotes": 2500,
+    "noteSizeBytes": {
+      "min": 132,
+      "max": 19732,
+      "mean": 895
+    },
+    "samplePaths": [
+      "Índice.txt",
+      "00 Entrada/Nota 10 — resumen.txt",
+      "40 Diario/2010/01/Nota 18 — qué aprendí.md",
+      "10 Proyectos/Cliente 0/2018/Proyecto 0 — revisión/Seguimiento/01/Nota 35 — resumen.txt",
+      "20 Áreas/Salud/Tema 0/Notas/Nota 70 — resumen.txt",
+      "30 Recursos/Libros/Colección 0/Nota 85 — resumen.txt",
+      "80 Archivo/2000/Importación antigua/Nivel 1/Nivel 2/Nivel 3/Nivel 4/Nivel 5/Nivel 6/Nivel 7/Nota 97 — resumen.md",
+      "00 Entrada/Por revisar/Nota 99 — qué aprendí.md"
+    ]
+  },
+  "branchMoveNotes": 270,
+  "offlineBranchMoveNotes": 50,
+  "measurements": [
+    {
+      "name": "initial_parallel_download",
+      "elapsedMs": 33581,
+      "requests": [
+        55012,
+        55012,
+        55012,
+        55012,
+        55012,
+        55012
+      ],
+      "localReads": [
+        50000,
+        50000,
+        50000,
+        50000,
+        50000,
+        50000
+      ],
+      "persistMs": 5485,
+      "persistBytes": 399858850,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_0",
+      "elapsedMs": 1,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_1",
+      "elapsedMs": 0,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_2",
+      "elapsedMs": 0,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "twenty_edits_one_branch",
+      "elapsedMs": 3695,
+      "requests": [
+        38,
+        38,
+        38,
+        38,
+        38,
+        38
+      ],
+      "localReads": [
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "persistMs": 2931,
+      "persistBytes": 201783342,
+      "errors": 0
+    },
+    {
+      "name": "one_client_offline",
+      "elapsedMs": 1333,
+      "requests": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "localReads": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        0
+      ],
+      "persistMs": 1330,
+      "persistBytes": 100273243,
+      "errors": 1
+    },
+    {
+      "name": "reconnect_distinct_edits",
+      "elapsedMs": 2009,
+      "requests": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        8
+      ],
+      "localReads": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        13
+      ],
+      "persistMs": 1345,
+      "persistBytes": 100273468,
+      "errors": 0
+    },
+    {
+      "name": "converge_after_reconnect",
+      "elapsedMs": 4423,
+      "requests": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        3
+      ],
+      "localReads": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        0
+      ],
+      "persistMs": 2847,
+      "persistBytes": 201784696,
+      "errors": 0
+    },
+    {
+      "name": "same_note_collision",
+      "elapsedMs": 488,
+      "requests": [
+        2,
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      "localReads": [
+        3,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 486,
+      "persistBytes": 33424821,
+      "errors": 0
+    },
+    {
+      "name": "reconcile_collision",
+      "elapsedMs": 1452,
+      "requests": [
+        4,
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 872,
+      "persistBytes": 67262218,
+      "errors": 0
+    },
+    {
+      "name": "move_populated_project_branch",
+      "elapsedMs": 6014,
+      "requests": [
+        669,
+        669,
+        672,
+        672,
+        672,
+        672
+      ],
+      "localReads": [
+        540,
+        540,
+        542,
+        542,
+        542,
+        542
+      ],
+      "persistMs": 2664,
+      "persistBytes": 201779158,
+      "errors": 0
+    },
+    {
+      "name": "nas_move_while_client_has_offline_nested_upload",
+      "elapsedMs": 3095,
+      "requests": [
+        115,
+        115,
+        115,
+        115,
+        115,
+        1
+      ],
+      "localReads": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        0
+      ],
+      "persistMs": 2454,
+      "persistBytes": 184834576,
+      "errors": 1
+    },
+    {
+      "name": "restart_and_reconnect_after_nested_move",
+      "elapsedMs": 739,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        128
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        103
+      ],
+      "persistMs": 439,
+      "persistBytes": 33625485,
+      "errors": 0
+    },
+    {
+      "name": "converge_after_nested_move",
+      "elapsedMs": 3106,
+      "requests": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        2
+      ],
+      "localReads": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0
+      ],
+      "persistMs": 2441,
+      "persistBytes": 184814735,
+      "errors": 0
+    }
+  ],
+  "peakRssMiB": 2525,
+  "passed": true,
+  "limitations": [
+    "Synthetic HTTP transport, not NAS capacity or latency.",
+    "Wikilinks, frontmatter and embeds are fixture content; actual Obsidian link resolution is covered by separate UI tests.",
+    "UI/mobile hardware and scheduling are tested separately."
+  ]
+}

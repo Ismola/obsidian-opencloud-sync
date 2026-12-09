@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.9",
-  "bundleSha256": "473b2c9f4344a308475d80246e075fbb6d5a22de8983e4bb57cfabee335be27c",
+  "pluginVersion": "0.1.10",
+  "bundleSha256": "280dd09e3e1b624434dd52a1c71fe14a1d383ec8336daf1baebe550c48a17ba1",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 5962
+      "elapsedMs": 6218
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2043
+      "elapsedMs": 1945
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 2815
+      "elapsedMs": 2662
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2094
+      "elapsedMs": 1837
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 2667
+      "elapsedMs": 2968
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2549
+      "elapsedMs": 2375
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -56,6 +56,34 @@
       "passed": true
     },
     {
+      "name": "obsidian_deletion_sends_normal_webdav_delete",
+      "plugin_trash_copy": false,
+      "opencloud_manages_retention": true,
+      "elapsedMs": 2865
+    },
+    {
+      "name": "nas_deletion_propagates_to_obsidian_trash",
+      "passed": true
+    },
+    {
+      "name": "nas_folder_move_removes_old_empty_local_ancestors_and_explorer_rows",
+      "passed": true,
+      "elapsedMs": 4307
+    },
+    {
+      "name": "nas_folder_deletion_preserves_hidden_local_contents",
+      "passed": true
+    },
+    {
+      "name": "empty_local_folder_retained_until_it_is_removed_from_nas",
+      "passed": true
+    },
+    {
+      "name": "offline_nested_upload_recovers_after_nas_ancestor_move_without_retry_loop",
+      "passed": true,
+      "elapsedMs": 6780
+    },
+    {
       "name": "explorer_pending_and_excluded_icons",
       "passed": true
     },
@@ -72,14 +100,27 @@
       "passed": true
     },
     {
+      "name": "persistent_412_shows_path_operation_and_attempts_while_healthy_notes_continue",
+      "passed": true,
+      "injected_response": true
+    },
+    {
+      "name": "412_queue_recovers_and_clears_diagnostics_without_cache_reset",
+      "passed": true
+    },
+    {
       "name": "screen_awake_native_desktop_api_observation",
       "supported": true,
-      "status": "active",
-      "focused": true,
+      "status": "off",
+      "focused": false,
       "visibility": "visible"
     },
     {
       "name": "screen_awake_released_on_note_tab_without_new_lock_requests",
+      "passed": true
+    },
+    {
+      "name": "screen_awake_retry_button_only_visible_when_needed_and_restores_lock",
       "passed": true
     },
     {
@@ -113,7 +154,20 @@
     {
       "name": "online_event_automatically_resumes_queued_edits",
       "passed": true,
-      "elapsedMs": 2939
+      "elapsedMs": 2748
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 71.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
     },
     {
       "name": "dashboard_layout",

@@ -38,7 +38,7 @@ export default class OpenCloudSync extends Plugin {
     this.registerEvent(this.app.vault.on('delete',file=>{
       this.local.forgetNote(file.path);
       if(file instanceof TFile)this.changed(file.path);
-      else for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(file.path+'/'))this.changed(path);
+      else if(file instanceof TFolder&&file.children.length)for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(file.path+'/'))this.changed(path);
     }));
     this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{
       this.local.forgetNote(oldPath);this.changed(oldPath);

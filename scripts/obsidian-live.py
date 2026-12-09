@@ -52,9 +52,9 @@ for path in [prefix, prefix+'/'+remote_run]:
     assert response.status_code in (201, 405), response.status_code
 
 
-def remote(method, path, data=None):
+def remote(method, path, data=None, headers=None):
     assert '..' not in path.split('/')
-    return SESSION.request(method, REMOTE+'/'+quote(path, safe='/'), data=data, timeout=30)
+    return SESSION.request(method, REMOTE+'/'+quote(path, safe='/'), data=data, headers=headers, timeout=30)
 
 
 def page():
@@ -288,6 +288,52 @@ else:
         wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
         record('nas_deletion_propagates_to_obsidian_trash',passed=True)
 
+    if os.environ.get('OCS_FOLDER_FIXTURE'):
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        for path in ['folder-old','folder-old/nested']:
+            assert remote('MKCOL',path).status_code==201
+        assert remote('PUT','folder-old/nested/note.md',b'Moved folder note\n').status_code in (201,204)
+        wait_for(lambda: (VAULT/'folder-old/nested/note.md').exists())
+        start=time.monotonic()
+        assert remote('MOVE','folder-old',headers={'Destination':REMOTE+'/folder-new','Overwrite':'F'}).status_code in (201,204)
+        wait_for(lambda: (VAULT/'folder-new/nested/note.md').exists() and not (VAULT/'folder-old').exists())
+        wait_for(lambda: evaluate('!app.vault.getAbstractFileByPath("folder-old")'))
+        assert (VAULT/'folder-new/nested/note.md').read_bytes()==b'Moved folder note\n'
+        record('nas_folder_move_removes_old_empty_local_ancestors_and_explorer_rows',time.monotonic()-start,passed=True)
+        assert remote('MKCOL','folder-keep').status_code==201
+        assert remote('PUT','folder-keep/note.txt',b'Keep local attachment\n').status_code in (201,204)
+        wait_for(lambda: (VAULT/'folder-keep/note.txt').exists())
+        evaluate('(async()=>{await app.vault.adapter.write("folder-keep/.hidden","hidden fixture");return true;})()')
+        assert remote('DELETE','folder-keep').status_code==204
+        wait_for(lambda: not (VAULT/'folder-keep/note.txt').exists())
+        assert (VAULT/'folder-keep/.hidden').read_text()=='hidden fixture'
+        record('nas_folder_deletion_preserves_hidden_local_contents',passed=True)
+        assert remote('MKCOL','retained-empty').status_code==201
+        assert remote('PUT','retained-empty/note.txt',b'Note only deletion\n').status_code in (201,204)
+        wait_for(lambda: (VAULT/'retained-empty/note.txt').exists())
+        assert remote('DELETE','retained-empty/note.txt').status_code==204
+        wait_for(lambda: not (VAULT/'retained-empty/note.txt').exists())
+        assert (VAULT/'retained-empty').is_dir()
+        assert remote('DELETE','retained-empty').status_code==204
+        wait_for(lambda: not (VAULT/'retained-empty').exists())
+        record('empty_local_folder_retained_until_it_is_removed_from_nas',passed=True)
+        for path in ['offline-parent','offline-parent/deep','offline-parent/deep/nested']:
+            assert remote('MKCOL',path).status_code==201
+        assert remote('PUT','offline-parent/deep/nested/original.md',b'Original note\n').status_code in (201,204)
+        wait_for(lambda: (VAULT/'offline-parent/deep/nested/original.md').exists())
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        set_network(True)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="error"'))
+        evaluate('(async()=>{await app.vault.create("offline-parent/deep/nested/new.md","Offline pending upload\\n");return true;})()')
+        assert remote('MOVE','offline-parent',headers={'Destination':REMOTE+'/offline-moved','Overwrite':'F'}).status_code in (201,204)
+        start=time.monotonic();set_network(False)
+        wait_for(lambda: remote('GET','offline-parent/deep/nested/new.md').content==b'Offline pending upload\n')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        assert not (VAULT/'offline-parent/deep/nested/original.md').exists()
+        assert (VAULT/'offline-moved/deep/nested/original.md').read_bytes()==b'Original note\n'
+        record('offline_nested_upload_recovers_after_nas_ancestor_move_without_retry_loop',time.monotonic()-start,passed=True)
+
     if os.environ.get('OCS_BULK_DELETE_FIXTURE'):
         assert evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDeletionLimit')==0
         paths=['bulk-note-'+str(i)+'.txt' for i in range(12)]
@@ -364,6 +410,24 @@ else:
         wait_badge('renamed.md','synced')
         assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
         record('explorer_rename_updates_without_duplicate_icons',passed=True)
+
+    if os.environ.get('OCS_RETRY_FIXTURE'):
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+        evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectPrecondition=true;c.transport=async request=>window.__injectPrecondition&&request.method==='GET'&&request.url.endsWith('/retry-412.txt')?{status:412,headers:{},data:new ArrayBuffer(0)}:original(request);return true;})()''')
+        assert remote('PUT','retry-412.txt',b'Retry diagnostics fixture\n').status_code in (201,204)
+        assert remote('PUT','retry-healthy.txt',b'Healthy note\n').status_code in (201,204)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+        wait_for(lambda: evaluate('document.querySelector(".ocs-retry-file")?.textContent.includes("GET /retry-412.txt")'))
+        assert (VAULT/'retry-healthy.txt').read_bytes()==b'Healthy note\n'
+        assert evaluate('app.plugins.plugins["opencloud-sync"].engine.pendingDetails[0].attempts')>=3
+        assert evaluate('document.querySelector(".ocs-actions button").textContent')=='Retry now'
+        screenshot('dashboard-retry-details.png',1200)
+        record('persistent_412_shows_path_operation_and_attempts_while_healthy_notes_continue',passed=True,injected_response=True)
+        evaluate('(async()=>{window.__injectPrecondition=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+        wait_for(lambda: (VAULT/'retry-412.txt').exists())
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        wait_for(lambda: evaluate('!document.querySelector(".ocs-retry-file")'))
+        record('412_queue_recovers_and_clears_diagnostics_without_cache_reset',passed=True)
 
     if os.environ.get('OCS_SERVER_ERROR_FIXTURE'):
         wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
@@ -510,6 +574,19 @@ time.sleep(.2)
 screenshot('dashboard-desktop.png',1200)
 evaluate('(async()=>{app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();return true;})()')
 screenshot('dashboard-narrow-desktop.png',390)
+if os.environ.get('OCS_LAYOUT_FIXTURE'):
+    # Exercise Obsidian's mobile CSS rules on desktop. This is a layout preview,
+    # not a claim that Android/iOS WebViews were tested.
+    evaluate('document.body.addClass("is-mobile")')
+    time.sleep(.2)
+    geometry=evaluate('''(()=>{const panel=document.querySelector('.opencloud-sync-panel');const awake=panel.querySelector('.ocs-awake');const buttons=[...panel.querySelectorAll('.ocs-actions button')];return {overflow:panel.scrollWidth>panel.clientWidth,awakeHeight:awake.getBoundingClientRect().height,buttonHeights:buttons.map(b=>b.getBoundingClientRect().height),awakeDescriptionInsideControl:!!awake.querySelector('.setting-item-description .ocs-awake-status'),settingsAccessible:!!panel.querySelector('.ocs-settings-button[aria-label]')};})()''')
+    assert not geometry['overflow'],geometry
+    assert geometry['awakeHeight']<100,geometry
+    assert all(43<=height<=45 for height in geometry['buttonHeights']),geometry
+    assert geometry['awakeDescriptionInsideControl'] and geometry['settingsAccessible'],geometry
+    screenshot('dashboard-mobile-css-preview.png',390)
+    record('mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow',passed=True,**geometry)
+    evaluate('document.body.removeClass("is-mobile")')
 evaluate('(async()=>{app.workspace.leftSplit.expand();return true;})()')
 screenshot('dashboard-desktop.png',1200)
 record('dashboard_layout',desktop_width=1200,narrow_desktop_width=390)

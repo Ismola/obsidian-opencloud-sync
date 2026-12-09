@@ -5,9 +5,38 @@ and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricte
 to new subfolders of a dedicated development-test prefix. No production vault
 was copied, modified, or benchmarked.
 
+## Folder moves and compact dashboard in 0.1.10
+
+The real Obsidian/NAS fixture verifies moving a nested folder over WebDAV,
+downloading its new location and removing its old empty ancestors from both disk
+and Obsidian's Files explorer. It separately checks hidden local-file preservation,
+keeping a remotely retained empty folder, and uploading a new offline note after
+another client moves its whole ancestor branch. Only dedicated hidden development
+folders are used.
+
+The dashboard fixture injects a persistent GET 412 for one synthetic note and
+verifies that the panel identifies its path, operation and per-session failed
+attempt count while a healthy note downloads. Removing the injected response
+recovers the queue without resetting caches. Screen-awake lifecycle and offline
+reload tests also pass. At a 390-pixel desktop viewport with Obsidian mobile CSS
+enabled, action buttons measure 44 pixels high, the screen-awake control remains
+below 100 pixels, and the panel has no horizontal overflow. This is a CSS preview,
+not an Android/iOS hardware test.
+
+```sh
+OCS_DELETE_FIXTURE=1 OCS_FOLDER_FIXTURE=1 OCS_RETRY_FIXTURE=1 \
+OCS_FILE_STATUS_FIXTURE=1 OCS_OFFLINE_FIXTURE=1 OCS_AWAKE_FIXTURE=1 \
+OCS_LAYOUT_FIXTURE=1 python scripts/obsidian-live.py
+```
+
+Folder cleanup tracks parents of synchronized two-way files. Existing baselines
+seed that ownership when upgrading; unrelated empty local folders are preserved.
+Folders left orphaned by older versions after their baselines were already removed
+cannot be safely distinguished from manual folders and are not swept automatically.
+
 ## Automated regression suite
 
-`npm test`: **103 tests passed, 0 failed**. The suite covers:
+`npm test`: **114 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -22,6 +51,12 @@ was copied, modified, or benchmarked.
   interrupted resolutions, legacy cleanup and preserving unknown/manual files.
 - Remote deletions immediately after upload, including incomplete discovery
   followed by a restart, and images absent from the local vault.
+- Removing empty former synced folders after NAS moves, preserving hidden files,
+  local attachments, unsynced notes, manual child folders and empty folders still
+  present remotely. Failed checks persist across restart, incomplete discovery
+  cannot authorize cleanup, and unrelated NAS media folders are not candidates.
+- Recreating every missing ancestor of an offline upload after a nested NAS move,
+  and showing paths, HTTP operations and cumulative failed attempts for 409/412.
 - Unlimited bulk deletions by default and when upgrading, optional absolute
   limits, inclusive boundaries, raising/disabling limits and resuming a saved
   deletion queue without resetting the baseline. Limits do not block sync when

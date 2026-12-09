@@ -3,7 +3,7 @@ import { Rules } from './rules';
 import type { DirectoryCache, RemoteEntry, State } from './types';
 
 export interface ScanProgress { current:string; scanned:number; pending:number; found:number }
-export interface ScanResult { changed:Set<string>; complete:boolean; checkpoint:boolean }
+export interface ScanResult { changed:Set<string>; complete:boolean; checkpoint:boolean; removedDirectories?:string[] }
 
 /** Bounded, resumable discovery. Partial listings never authorize deletions. */
 export class RemoteTree {
@@ -93,6 +93,7 @@ export class RemoteTree {
     if(discovery.pending.length)return {changed,complete:false,checkpoint:true};
     // Only a complete traversal makes absence authoritative.
     const oldFiles=new Set(this.files.keys());
+    const removedDirectories=Object.keys(discovery.directories).filter(path=>path&&discovery.directories[path]===null&&this.state.directories[path]);
     for(const [path,directory]of Object.entries(discovery.directories))if(directory)this.state.directories[path]=directory;else delete this.state.directories[path];
     const present=new Set<string>();
     for(const directory of Object.values(this.state.directories))for(const entry of directory.children)if(!entry.directory){present.add(entry.path);if(!this.observed.has(entry.path))this.files.set(entry.path,entry);}
@@ -100,6 +101,6 @@ export class RemoteTree {
     for(const path of Object.keys(this.state.baselines))if(!this.files.has(path))changed.add(path);
     delete this.state.discovery;
     this.observed.clear();
-    return {changed,complete:true,checkpoint:true};
+    return {changed,complete:true,checkpoint:true,removedDirectories};
   }
 }
