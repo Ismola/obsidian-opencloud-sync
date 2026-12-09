@@ -353,7 +353,10 @@ else:
         seed_conflicts('bulk-refresh',12)
         for i in range(12):assert remote('PUT','bulk-refresh/note-'+str(i)+'.md',('REFRESHED '+str(i)+'\n').encode()).status_code in (201,204)
         evaluate('''(()=>{window.__refreshCalls=[];const c=app.plugins.plugins['opencloud-sync'].engine.client,original=c.request.bind(c);c.request=(method,path,...rest)=>{if(app.plugins.plugins['opencloud-sync'].engine.bulkResolution?.active&&app.plugins.plugins['opencloud-sync'].engine.bulkResolution.choice==='refresh')window.__refreshCalls.push({method,path,depth:rest[0]?.Depth});return original(method,path,...rest);};return true;})()''')
-        click_bulk('refresh')
+        # Reproduce the render/poll race: the button is still enabled while a
+        # check has just started. The UI action must wait rather than vanish.
+        wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running&&document.querySelector("[data-conflict-choice=refresh]")?.disabled===false'))
+        evaluate('''(()=>{const p=app.plugins.plugins['opencloud-sync'],tree=p.engine.tree,scan=tree.scan.bind(tree);let release;const gate=new Promise(r=>release=r);tree.scan=async(...args)=>{await gate;tree.scan=scan;return scan(...args);};void p.syncNow();document.querySelector('[data-conflict-choice=refresh]').click();setTimeout(release,100);return true;})()''')
         wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
         result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
         assert result['resolved']==12 and result['failed']==0 and result['choice']=='refresh',result

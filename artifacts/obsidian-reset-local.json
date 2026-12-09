@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
   "pluginVersion": "0.1.12",
-  "bundleSha256": "18782db26641bcdedbaa7351ea8474ea3ed88a3e7029f4efc7dea46b63dc8700",
+  "bundleSha256": "cd162ccb44cb846cacf5c71a9bace335453fc322bda4d4f0ec8160211cba4361",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 8559
+      "elapsedMs": 6925
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 1945
+      "elapsedMs": 2150
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 2964
+      "elapsedMs": 2918
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 1945
+      "elapsedMs": 2400
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 3120
+      "elapsedMs": 3432
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2512
+      "elapsedMs": 3022
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -68,7 +68,7 @@
           }
         ]
       },
-      "elapsedMs": 12084
+      "elapsedMs": 14548
     },
     {
       "name": "use_all_local_button_uploads_healthy_notes_and_preserves_denied_conflict_with_visible_error",
@@ -80,6 +80,60 @@
     {
       "name": "bulk_local_retry_resolves_remaining_conflict_and_removes_empty_conflict_folder",
       "passed": true
+    },
+    {
+      "name": "stale_remote_conflicts_refresh_automatically_then_resolve_on_next_bulk_choice",
+      "passed": true,
+      "conflicts": 12
+    },
+    {
+      "name": "refresh_all_button_updates_conflicts_without_full_tree_discovery_then_resolves",
+      "passed": true,
+      "conflicts": 12
+    },
+    {
+      "name": "reset_confirmation_explains_permanent_replacement_and_cancel_has_no_effect",
+      "passed": true
+    },
+    {
+      "name": "dashboard_reset_interrupts_sync_restores_healthy_files_and_deletes_local_only_without_trash_or_nas_writes",
+      "passed": true
+    },
+    {
+      "name": "offline_reset_survives_plugin_reload_and_corrupt_cache_then_resumes_without_backups_or_nas_writes",
+      "passed": true,
+      "injected_get_status": 403,
+      "cache_deliberately_truncated": true
+    },
+    {
+      "name": "reset_button_narrow_layout",
+      "passed": true,
+      "width": 390,
+      "overflow": false,
+      "buttonHeight": 44,
+      "buttonWidth": 276
+    },
+    {
+      "name": "ordinary_two_way_sync_resumes_after_successful_reset",
+      "passed": true
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 71.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
     }
   ],
   "limitations": [

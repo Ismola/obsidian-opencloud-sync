@@ -152,3 +152,22 @@ test('reset preserves files inside a directory excluded by a folder-only regex',
   assert.equal(f.local.text('Private/keep.md'),'private local note');assert.equal(f.local.text('Private/Nested/keep.txt'),'private nested note');
   assert.equal(f.remote.calls.some(c=>c.path.startsWith('Private/')),false);
 });
+
+test('polls during recovery preparation wait for its persistent barrier before making NAS requests',async()=>{
+  const f=fixture();f.remote.set('note.md','NAS');let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});let block=true;
+  const engine=new SyncEngine(f.config,'fake',f.local,f.remote.transport,undefined,async()=>{if(block)await gate;});
+  const preparing=engine.beginRecovery();assert.equal(engine.running,true);
+  const poll=engine.sync();engine.mark('note.md');await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(f.remote.calls.length,0);assert.equal(f.local.files.size,0);
+  block=false;release();await preparing;await poll;assert.equal(engine.running,false);
+  await engine.sync();assert.equal(f.local.text('note.md'),'NAS');readOnly(f.remote);
+});
+
+test('a failed initial recovery checkpoint disables the engine before any NAS or local mutation',async()=>{
+  const f=fixture();f.local.set('only.md','keep until checkpoint commits');f.remote.set('note.md','NAS');
+  const engine=new SyncEngine(f.config,'fake',f.local,f.remote.transport,undefined,async()=>{throw Error('Storage unavailable');});
+  await assert.rejects(engine.beginRecovery(),/Storage unavailable/);await engine.sync();
+  assert.equal(f.remote.calls.length,0);assert.equal(f.local.text('only.md'),'keep until checkpoint commits');
+  assert.equal(f.local.files.has('note.md'),false);
+});

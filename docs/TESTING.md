@@ -13,16 +13,18 @@ Obsidian/NAS fixture checks cancellation, new downloads, divergent local notes,
 permanent removal of a local-only nested note, pruning its old empty folders,
 preservation of an upload-only image and absence of NAS writes during recovery.
 A deliberately hung metadata request verifies that the button releases the old
-engine immediately. One GET 403 is deliberately injected. The fixture then goes offline, reloads the
-plugin with a deliberately truncated main cache, and verifies that the separate
+engine immediately. One GET 403 is deliberately injected. The fixture then goes
+offline, reloads the plugin with a deliberately truncated main cache, and verifies that the separate
 recovery marker preserves read-only recovery. Reconnection finishes the reset,
 removes the marker and resumes ordinary two-way uploads. A 390-pixel viewport
 checks the reset button's touch target and horizontal overflow.
 
 The same UI fixture verifies automatic snapshot refresh after 12 remote conflicts
 change, followed by a successful second bulk choice. **Refresh all conflicts**
-updates another 12 conflicts without a recursive tree listing or NAS writes,
-then **Use all remote** resolves them. Unit tests cover two sets of **600 stale
+updates another 12 conflicts without a recursive tree listing or NAS writes.
+Its button is deliberately clicked just after a controlled automatic poll starts;
+the action waits for the check and runs instead of losing the click.
+**Use all remote** then resolves them. Unit tests cover two sets of **600 stale
 conflicts**, bounded retries on a constantly changing remote, interruption,
 permanent local deletion, corrupt-listing safety and failed completion storage.
 
@@ -94,7 +96,7 @@ cannot be safely distinguished from manual folders and are not swept automatical
 
 ## Automated regression suite
 
-`npm test`: **154 tests passed, 0 failed**. The suite covers:
+`npm test`: **156 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.

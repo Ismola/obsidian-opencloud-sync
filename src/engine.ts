@@ -169,7 +169,10 @@ export class SyncEngine {
     this.state.recovery={stage:'discovering',startedAt:Date.now()};
     this.tree.invalidate();this.dirty.clear();this.localDirty.clear();this.recheck.clear();this.retryReasons.clear();this.folders.clear();
     this.bulkResolution=undefined;this.initialized=false;
-    await this.save();this.emit();
+    // Events/polls may arrive while a large state file is being written. They
+    // must join this barrier rather than begin recovery before it commits.
+    this.active=this.save().catch(error=>{this.stop();throw error;}).finally(()=>{this.active=null;this.emit();});
+    await this.active;
   }
   private async recoveryCycle():Promise<void> {
     const recovery=this.state.recovery!;

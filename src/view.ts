@@ -37,10 +37,25 @@ export class SyncStatusView extends ItemView {
   }
   private async resolveAll(choice:'local'|'remote'|'refresh'):Promise<void> {
     try {
-      const result=await this.plugin.engine?.resolveAll(choice);if(!result)return;
+      const engine=this.plugin.engine;if(!engine)return;
+      // A poll can start after the last render while the button still looks
+      // enabled. Queue this explicit action behind that check instead of losing
+      // the click with a transient "wait for sync" error.
+      await engine.flush();
+      if(engine!==this.plugin.engine)throw new Error('The connection changed. Review the current conflicts and choose again.');
+      const result=await engine.resolveAll(choice);
       new Notice(choice==='refresh'?`${result.resolved} conflicts refreshed. Choose which versions to use.`:`${result.resolved} conflicts resolved using ${choice==='remote'?'OpenCloud':'this device'}. ${result.total-result.resolved} remain from this batch.`);
     } catch(error){new Notice(error instanceof Error?error.message:'Could not resolve conflicts.');}
     finally {this.render();}
+  }
+  private async changeConflict(path:string,choice:'local'|'remote'|'refresh'):Promise<void> {
+    try {
+      const engine=this.plugin.engine;if(!engine)return;
+      await engine.flush();
+      if(engine!==this.plugin.engine)throw new Error('The connection changed. Review the current conflict and choose again.');
+      if(choice==='refresh')await engine.refreshConflict(path);else await engine.resolve(path,choice);
+    } catch(error){new Notice(error instanceof Error?error.message:'Could not update conflict.');}
+    finally{this.render();}
   }
   render():void {
     const root=this.contentEl;root.empty();root.addClass('opencloud-sync-panel');
@@ -124,10 +139,10 @@ export class SyncStatusView extends ItemView {
         if(conflict.copyPath)row.createEl('button',{text:'View remote copy'}).onclick=()=>void this.app.workspace.openLinkText(conflict.copyPath,'',false);
         for(const [label,choice]of [['Use local','local'],['Use remote','remote']] as const) {
           const button=row.createEl('button',{text:label});button.disabled=recovering||!!this.plugin.engine?.running||(choice==='remote'&&!this.plugin.engine?.rules.download(conflict.path));
-          button.onclick=()=>void this.plugin.engine?.resolve(conflict.path,choice).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
+          button.onclick=()=>void this.changeConflict(conflict.path,choice);
         }
         const refresh=row.createEl('button',{text:'Refresh'});refresh.disabled=recovering||!!this.plugin.engine?.running;
-        refresh.onclick=()=>void this.plugin.engine?.refreshConflict(conflict.path).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
+        refresh.onclick=()=>void this.changeConflict(conflict.path,'refresh');
       }
       if(conflicts.length>this.visibleConflicts)root.createEl('button',{text:'Show more conflicts'}).onclick=()=>{this.visibleConflicts+=50;this.render();};
     }
