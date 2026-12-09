@@ -292,7 +292,7 @@ test('a failed DELETE is not blindly retried against a path another device recre
     }
     return remote.transport(request);
   },structuredClone(initial.engine.state),async state=>{snapshot=structuredClone(state);});
-  await first.sync();assert.equal(first.progress.phase,'error');assert.equal(deleted,1);assert.ok(snapshot?.baselines['a.md']);
+  await first.sync();assert.equal(first.progress.phase,'retrying');assert.equal(first.progress.failed,1);assert.equal(deleted,1);assert.ok(snapshot?.baselines['a.md']);
   const second=fixture(snapshot,config,remote,local);await success(second.engine);
   assert.equal(new TextDecoder().decode(remote.files.get('a.md')),'new note from another device');
   assert.ok(second.engine.state.conflicts['a.md']);

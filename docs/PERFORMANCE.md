@@ -1,5 +1,30 @@
 # Large vaults, concurrent clients and recovery
 
+## HTTP 500 follow-up in 0.1.7
+
+The configured transfer concurrency is now a ceiling. HTTP 429/5xx halves the
+active HTTP limit down to one; after at least 20 successful requests and 60 seconds
+without another overload response, it can increase by one. Cooldown extensions
+also apply to workers already waiting. Pause releases cooldown and slot waiters.
+
+One failing file remains queued while unrelated files continue. The same job is
+deferred for the rest of that discovery cycle, preventing repeated retries in
+each subsequent folder batch. A widespread outage stops scheduling after
+`max(4, configured concurrency)` failed files; already active jobs finish. Failed
+jobs move behind unattempted work, persist across restarts and trigger the existing
+10–60-second polling backoff. Failed listings still cannot authorize deletion.
+
+The 50,000-note / 20,000-ignored-file / six-client synthetic scenario passed again:
+unchanged checks used one request and zero local reads per client; collision
+reconciliation used three requests and zero reads per client. See
+[stress-0.1.7.json](../artifacts/stress-0.1.7.json). These remain in-memory transport
+measurements, not NAS timings or phone memory measurements.
+
+Real NAS tests with controlled HTTP 500 injection and the limits of the server
+diagnosis are documented in [TESTING.md](TESTING.md#http-500-recovery-in-017).
+
+## Previous 0.1.6 measurements
+
 Measured 8–9 December 2026, using Node 24 and a real OpenCloud NAS over HTTPS.
 Only isolated development fixtures were mutated. New live fixtures are hidden so
 an existing Space-root sync does not import thousands of synthetic notes.

@@ -158,6 +158,11 @@ and maximum concurrent operations **4**. These can be changed in settings.
   instead of four. Local edit events still force hashing even if metadata matches.
 - Folder creation is shared between concurrent workers. Server cooldowns are
   shared too; Pause interrupts retry waits immediately.
+- HTTP 429/5xx responses automatically lower actual request concurrency. One
+  failed file stays queued while others continue; widespread failures slow down
+  retries. Errors show the method, relative path and request ID when available.
+- MOVE and DELETE are reconciled after uncertain errors instead of being blindly
+  repeated. Existing baselines and queued changes survive temporary server errors.
 - Changed directory ETags guide bounded traversal into modified branches only.
 - Local events and a startup stat comparison find edits; unchanged idle checks
   do not read or hash all notes, or rewrite the full state file.

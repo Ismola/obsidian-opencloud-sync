@@ -17,11 +17,11 @@ export class SyncStatusView extends ItemView {
     const pause=actions.createEl('button',{text:this.plugin.settings.enabled?'Pause':'Resume'});pause.onclick=()=>void this.plugin.toggle();
     actions.createEl('button',{text:'Settings'}).onclick=()=>this.plugin.openSettings();
     const state=root.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':'refresh-cw');
-    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Changed files are queued for retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
+    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Files are queued for retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
     state.createEl('strong',{text:labels[p.phase]});
     if(p.current)root.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)root.createEl('p',{text:p.error,cls:'ocs-error'});
-    if(p.phase==='retrying')root.createEl('p',{text:`${this.plugin.engine?.pending??0} files changed during synchronization. Other files continue normally; queued files retry on the next check.`,cls:'ocs-muted'});
+    if(p.phase==='retrying')root.createEl('p',{text:`${this.plugin.engine?.pending??0} files are waiting to retry. ${p.failed?`${p.failed} files encountered temporary server errors; retries slow down while the server recovers.`:'Files changed during synchronization and will retry on the next check.'}`,cls:'ocs-muted'});
     const progress=root.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
     if(!p.scanComplete) {
       if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');

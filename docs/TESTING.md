@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **78 tests passed, 0 failed**. The suite covers:
+`npm test`: **89 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -35,6 +35,14 @@ was copied, modified, or benchmarked.
   Retry-After waits and cooldowns after final retries or a throttled DELETE.
 - Persistent pending jobs, same-timestamp edits across restarts, retaining
   unresolved conflict copies during deferred refresh, and small offline checkpoints.
+- Isolating a persistent per-file HTTP 500 while other notes finish, bounded
+  failures during a widespread outage, rotating failed jobs to prevent starvation,
+  and attempting deferred jobs once per cycle across discovery batches.
+- Automatic HTTP concurrency reduction after overload, cancelling queued HTTP
+  slots on Pause, and convergence when a server rejects excess parallel downloads.
+- Accepted PUT/MOVE/DELETE operations followed by HTTP 500, preserving recreated
+  notes, diagnostics without response bodies/credentials, and retaining caches
+  and local notes when a folder listing fails.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -53,6 +61,28 @@ evidence of NAS network speed.
 `npm run check`, `npm run build`, and `node scripts/check-bundle.mjs` pass.
 The bundle has only `obsidian` as an external runtime dependency; Node APIs stay
 in development tooling.
+
+## HTTP 500 recovery in 0.1.7
+
+The reported intermittent mobile HTTP 500 was **not reproduced** on the NAS.
+The saved real WebDAV contract checks passed **12 requests / 19 assertions**.
+A separate read-only inspection of 64 production directories returned successful
+listings; it read metadata only and did not change production files. This sample
+does not establish that every file or operation is healthy.
+
+`node --import tsx scripts/live-recovery.ts` used a new hidden NAS test folder,
+16 initial notes, two independent in-memory client vaults and **five deliberately
+injected HTTP 500 responses**. A persistent failure kept one download queued while
+15 others completed; a restarted engine recovered it. PUT and MOVE acknowledgements
+were replaced with HTTP 500 after actual NAS commits; both converged without false
+conflicts. The second client received all 17 final files. The actual NAS returned
+no HTTP 500 during this run. See [live-recovery.json](../artifacts/live-recovery.json).
+
+The real Obsidian harness can also inject one persistent download failure through
+`OCS_SERVER_ERROR_FIXTURE=1`. It verifies unrelated downloads, durable pending jobs,
+reduced request concurrency, visible operation/request ID and recovery without a
+cache reset. These are controlled failures, not evidence of the mobile error's
+underlying server cause. Physical Android/iOS hardware remains untested.
 
 ## Live engine against OpenCloud
 

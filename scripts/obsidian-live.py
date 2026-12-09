@@ -141,7 +141,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']}, indent=2)+'\n')
+    (ROOT/'artifacts/obsidian-desktop.json').write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])}, indent=2)+'\n')
 
 
 discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
@@ -350,6 +350,29 @@ if os.environ.get('OCS_FILE_STATUS_FIXTURE'):
     wait_badge('renamed.md','synced')
     assert evaluate('[...document.querySelectorAll(".nav-file-title[data-path]")].filter(el=>el.dataset.path==="renamed.md").every(el=>el.querySelectorAll(".ocs-file-status").length===1)')
     record('explorer_rename_updates_without_duplicate_icons',passed=True)
+
+if os.environ.get('OCS_SERVER_ERROR_FIXTURE'):
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    # Keep real requestUrl for all other requests; inject a persistent 500 only
+    # for this synthetic note, independently of actual NAS availability.
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectServerError=true;c.transport=async request=>{if(window.__injectServerError&&request.method==='GET'&&request.url.endsWith('/server-500.txt'))return {status:500,headers:{'x-request-id':'injected-ui-500'},data:new ArrayBuffer(0)};return original(request);};return true;})()''')
+    assert remote('PUT','server-500.txt',b'Queued during injected HTTP 500\n').status_code in (201,204)
+    assert remote('PUT','server-healthy.txt',b'Other notes continue\n').status_code in (201,204)
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+    assert (VAULT/'server-healthy.txt').read_bytes()==b'Other notes continue\n'
+    assert not (VAULT/'server-500.txt').exists()
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==1
+    assert evaluate('app.plugins.plugins["opencloud-sync"].progress.failed')==1
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("GET /server-500.txt (request injected-ui-500)")'))
+    screenshot('dashboard-server-retry.png',1200)
+    assert evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];await p.writeQueue;return JSON.parse(await app.vault.adapter.read(p.pendingPath)).paths.includes('server-500.txt');})()''')
+    record('injected_http500_retains_pending_job_and_displays_operation_while_other_notes_download',passed=True)
+    evaluate('(async()=>{window.__injectServerError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+    wait_for(lambda: (VAULT/'server-500.txt').exists())
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+    assert (VAULT/'server-500.txt').read_bytes()==b'Queued during injected HTTP 500\n'
+    record('injected_http500_pending_note_recovers_without_resetting_cache',passed=True)
 
 if os.environ.get('OCS_OFFLINE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))

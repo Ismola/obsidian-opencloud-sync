@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-09T09:53:47.780Z",
+  "platform": "Node 24; real OpenCloud HTTPS; two in-memory client vaults",
+  "fixture": {
+    "initialNotes": 16,
+    "clients": 2
+  },
+  "injectedHttp500": 5,
+  "actualNasStatuses": {
+    "200": 35,
+    "201": 25,
+    "204": 5,
+    "207": 16,
+    "404": 1,
+    "405": 2,
+    "412": 5
+  },
+  "requests": 89,
+  "elapsedMs": 25976,
+  "checks": [
+    "Other files progress after a persistent per-file 500",
+    "Queued retry survives restart",
+    "Accepted PUT and MOVE with injected HTTP 500 converge without false conflicts",
+    "Second client receives all final contents"
+  ],
+  "limitations": [
+    "HTTP 500 responses in this test are deliberately injected; this does not reproduce the reported NAS error.",
+    "Not Android/iOS hardware testing."
+  ],
+  "passed": true
+}

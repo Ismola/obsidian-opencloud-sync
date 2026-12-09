@@ -49,8 +49,8 @@ export interface Progress {
   phase: 'paused' | 'idle' | 'retrying' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
   current: string; done: number; total: number; uploads: number; downloads: number;
   requests: number; bytes: number; elapsedMs: number; lastSuccess: number;
-  conflicts: number; error: string;
+  conflicts: number; error: string; failed: number;
   scanCurrent: string; foldersScanned: number; foldersPending: number;
   discovered: number; scanComplete: boolean;
 }
-export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:'',scanCurrent:'',foldersScanned:0,foldersPending:0,discovered:0,scanComplete:true});
+export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:'',failed:0,scanCurrent:'',foldersScanned:0,foldersPending:0,discovered:0,scanComplete:true});

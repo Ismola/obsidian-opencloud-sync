@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.6",
-  "bundleSha256": "2d87397eb279422d3b74a6d7fd22a875334f5b4d6e318e3c84bdf67377812a8c",
+  "pluginVersion": "0.1.7",
+  "bundleSha256": "9f82298570a5b4ea179fad28281f7065d267d55fc9df4da25331f5ecc005af4a",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 7871
+      "elapsedMs": 5564
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 2357
+      "elapsedMs": 1627
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 3022
+      "elapsedMs": 2866
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 2299
+      "elapsedMs": 1617
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 2967
+      "elapsedMs": 2882
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2770
+      "elapsedMs": 2025
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -72,6 +72,14 @@
       "passed": true
     },
     {
+      "name": "injected_http500_retains_pending_job_and_displays_operation_while_other_notes_download",
+      "passed": true
+    },
+    {
+      "name": "injected_http500_pending_note_recovers_without_resetting_cache",
+      "passed": true
+    },
+    {
       "name": "offline_edits_queue_without_nas_requests",
       "passed": true
     },
@@ -82,7 +90,7 @@
     {
       "name": "online_event_automatically_resumes_queued_edits",
       "passed": true,
-      "elapsedMs": 2782
+      "elapsedMs": 2356
     },
     {
       "name": "dashboard_layout",
@@ -92,6 +100,7 @@
   ],
   "limitations": [
     "Android/iOS hardware not tested.",
-    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing.",
+    "HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced."
   ]
 }

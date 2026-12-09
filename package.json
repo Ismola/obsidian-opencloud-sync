@@ -1,6 +1,6 @@
 {
   "name": "obsidian-opencloud-sync",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "An Obsidian plugin for efficient, selective synchronization with OpenCloud.",
   "type": "module",
@@ -9,6 +9,7 @@
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:live": "tsx scripts/live.ts",
+    "test:recovery:live": "tsx scripts/live-recovery.ts",
     "test:stress": "node --import tsx scripts/stress.ts",
     "test:stress:live": "node --import tsx scripts/live-stress.ts",
     "dev": "node esbuild.config.mjs --watch"

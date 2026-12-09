@@ -20,6 +20,11 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   avoid whole-vault scans on progress ticks and clean up observers/icons on unload.
 - Retry ETag conflicts per file; never discard unrelated caches or let one hot
   file block the entire batch. Preserve deferred jobs across restarts.
+- Isolate per-file HTTP 429/5xx errors, reduce actual HTTP concurrency after
+  overload, share cooldowns and bound failures per cycle. Keep listing failures
+  non-authoritative. Never blindly retry MOVE or DELETE after uncertain commits.
+- HTTP diagnostics may include method, relative path and validated request ID;
+  never include server URLs, credentials or response bodies.
 - Distinguish local edit events from remote discovery when reusing local hashes.
   Offline checkpoints write a small pending queue, not the entire state cache.
 
@@ -47,6 +52,8 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   must never change a real vault or any remote path outside that test folder.
 - Record observed performance with the fixture size, platform and limitations.
 - `npm run test:stress` tests indexed synthetic WebDAV with independent clients.
+- `npm run test:recovery:live` uses a hidden unique NAS folder and injects HTTP
+  failures around real I/O. Distinguish these injected errors from real NAS 5xx.
   Live stress uses `scripts/live-stress.ts` and hidden unique NAS test folders;
   never load-test or mutate a production directory. Keep live and synthetic
   results distinct, and report failed latency gates without masking them.

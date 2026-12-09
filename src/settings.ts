@@ -36,7 +36,7 @@ export class SyncSettingsTab extends PluginSettingTab {
     new Setting(root).setName('Performance').setHeading();
     new Setting(root).setName('Remote check interval').setDesc('Seconds between checks. An unchanged tree uses one metadata request.').addText(c=>c.setValue(String(draft.pollSeconds)).onChange(v=>draft.pollSeconds=Number(v)));
     new Setting(root).setName('Upload delay').setDesc('Milliseconds after editing before syncing; minimum 200.').addText(c=>c.setValue(String(draft.debounceMs)).onChange(v=>draft.debounceMs=Number(v)));
-    new Setting(root).setName('Concurrent transfers').setDesc('Between 1 and 8. Start with 4.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));
+    new Setting(root).setName('Concurrent transfers').setDesc('Maximum between 1 and 8. Automatically reduced after temporary server errors. Use 1 for a busy NAS.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));
     new Setting(root).setName('Propagate note deletions').setDesc('Off by default. Applies to two-way rules only. Deleting a local note sends a normal WebDAV DELETE to the NAS; OpenCloud manages its trash and retention. Remote removals use the Obsidian trash.').addToggle(c=>c.setValue(draft.syncDeletions).onChange(v=>draft.syncDeletions=v));
     new Setting(root).setName('Remote deletion limit').setDesc('Maximum missing NAS notes per sync before pausing synchronization. 0 = unlimited (default). Applies only when Propagate note deletions is enabled.').addText(c=>{
       c.inputEl.type='number';c.inputEl.min='0';c.inputEl.step='1';

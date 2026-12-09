@@ -1,0 +1,245 @@
+{
+  "version": "0.1.7",
+  "platform": "Node, deterministic indexed WebDAV transport; independent engine caches and in-memory vaults",
+  "notes": 50000,
+  "ignoredFiles": 20000,
+  "clients": 6,
+  "measurements": [
+    {
+      "name": "initial_parallel_download",
+      "elapsedMs": 23617,
+      "requests": [
+        50261,
+        50261,
+        50261,
+        50261,
+        50261,
+        50261
+      ],
+      "localReads": [
+        50000,
+        50000,
+        50000,
+        50000,
+        50000,
+        50000
+      ],
+      "persistMs": 2916,
+      "persistBytes": 199555206,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_0",
+      "elapsedMs": 1,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_1",
+      "elapsedMs": 0,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "warm_idle_2",
+      "elapsedMs": 0,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 0,
+      "persistBytes": 0,
+      "errors": 0
+    },
+    {
+      "name": "twenty_edits_one_branch",
+      "elapsedMs": 2435,
+      "requests": [
+        23,
+        23,
+        23,
+        23,
+        23,
+        23
+      ],
+      "localReads": [
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "persistMs": 2094,
+      "persistBytes": 136762734,
+      "errors": 0
+    },
+    {
+      "name": "one_client_offline",
+      "elapsedMs": 1014,
+      "requests": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "localReads": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        0
+      ],
+      "persistMs": 996,
+      "persistBytes": 68332256,
+      "errors": 1
+    },
+    {
+      "name": "reconnect_distinct_edits",
+      "elapsedMs": 2454,
+      "requests": [
+        11,
+        11,
+        11,
+        11,
+        11,
+        13
+      ],
+      "localReads": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        13
+      ],
+      "persistMs": 1984,
+      "persistBytes": 136764420,
+      "errors": 0
+    },
+    {
+      "name": "converge_after_reconnect",
+      "elapsedMs": 2321,
+      "requests": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        3
+      ],
+      "localReads": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        0
+      ],
+      "persistMs": 2024,
+      "persistBytes": 136763595,
+      "errors": 0
+    },
+    {
+      "name": "same_note_collision",
+      "elapsedMs": 330,
+      "requests": [
+        4,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "localReads": [
+        3,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 314,
+      "persistBytes": 22777722,
+      "errors": 0
+    },
+    {
+      "name": "reconcile_collision",
+      "elapsedMs": 775,
+      "requests": [
+        3,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persistMs": 672,
+      "persistBytes": 45588374,
+      "errors": 0
+    }
+  ],
+  "peakRssMiB": 1836,
+  "passed": true,
+  "limitations": [
+    "Synthetic HTTP transport, not NAS capacity or latency.",
+    "UI/mobile hardware and scheduling are tested separately."
+  ]
+}

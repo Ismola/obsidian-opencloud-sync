@@ -7,14 +7,22 @@ const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
 const decodeXml=(s:string)=>s.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const items = <T>(value:T|T[]|undefined):T[] => value===undefined?[]:Array.isArray(value)?value:[value];
-export class DavError extends Error { constructor(public status:number){super(`OpenCloud returned HTTP ${status}.`);} }
+export class DavError extends Error {
+  constructor(public status:number,readonly method='',readonly path='',readonly requestId='') {
+    super(`OpenCloud returned HTTP ${status}.${method?` ${method} /${path}`:''}${requestId?` (request ${requestId})`:''}`);
+  }
+  get transient():boolean{return this.status===429||(this.status>=500&&this.status<600);}
+}
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
   private auth: string; private ensured=new Set<string>();
   private ensuring=new Map<string,Promise<void>>();
   private retryAt=0;
+  private inFlight=0;private waiters=new Set<()=>void>();
+  private parallelism:number;private recoverAt=0;private successes=0;
   private cancellation=new AbortController();
   constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{}) {
+    this.parallelism=Math.max(1,settings.concurrency);
     const origin=new URL(settings.url);
     if(origin.protocol!=='https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))throw new Error('Use HTTPS for your OpenCloud server.');
     if(origin.username||origin.password||origin.search||origin.hash)throw new Error('Use a server URL without embedded credentials or query parameters.');
@@ -25,6 +33,11 @@ export class DavClient {
   }
   url(path:string):string {safePath(path,true);return this.root+'/'+path.split('/').map(encodeURIComponent).join('/');}
   resetMetrics():void {this.requests=0;this.bytes=0;}
+  get concurrency():number{return this.parallelism;}
+  private failure(response:TransferResponse,method:string,path:string):DavError {
+    const id=response.headers['x-request-id']??response.headers['request-id']??'';
+    return new DavError(response.status,method,path,/^[a-zA-Z0-9_./:-]{1,128}$/.test(id)?id:'');
+  }
   stop():void {this.cancellation.abort();}
   private async wait(ms:number):Promise<void> {
     if(this.cancellation.signal.aborted)throw new SyncStoppedError();
@@ -35,6 +48,19 @@ export class DavClient {
       const cancel=()=>{globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);reject(new SyncStoppedError());};
       const timer=globalThis.setTimeout(done,ms);signal.addEventListener('abort',cancel,{once:true});
     });
+  }
+  private async acquire():Promise<void> {
+    for(;;) {
+      if(this.cancellation.signal.aborted)throw new SyncStoppedError();
+      while(this.retryAt>performance.now())await this.wait(this.retryAt-performance.now());
+      if(this.inFlight<this.parallelism){this.inFlight++;return;}
+      const signal=this.cancellation.signal;
+      await new Promise<void>((resolve,reject)=>{
+        const wake=()=>{this.waiters.delete(wake);signal.removeEventListener('abort',cancel);resolve();};
+        const cancel=()=>{this.waiters.delete(wake);signal.removeEventListener('abort',cancel);reject(new SyncStoppedError());};
+        this.waiters.add(wake);signal.addEventListener('abort',cancel,{once:true});
+      });
+    }
   }
   private async transfer(request:TransferRequest):Promise<TransferResponse> {
     const signal=this.cancellation.signal;
@@ -55,30 +81,35 @@ export class DavClient {
   private async send(request:TransferRequest):Promise<TransferResponse> {
     for(let attempt=0;;attempt++) {
       if(this.cancellation.signal.aborted)throw new SyncStoppedError();
-      await this.wait(this.retryAt-performance.now());
-      this.requests++;this.tick();
-      const response=await this.transfer(request);
-      response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
-      this.bytes+=response.data.byteLength;this.tick();
-      // A DELETE response can fail after the server already removed the file.
-      // Retry through reconciliation and a fresh stat, never blindly at a path
-      // another device may have recreated. OpenCloud can ignore DELETE If-Match.
-      if(response.status===429||response.status>=500) {
-        const hint=response.headers['retry-after'];
-        const requested=hint?(/^[\d.]+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now()):0;
-        const delay=Math.min(300000,Math.max(Number.isFinite(requested)?requested:0,250*3**attempt*(.8+Math.random()*.4)));
-        // Share the server cooldown with sibling workers and add jitter so
-        // reconnecting devices do not retry in lockstep. Pause remains immediate.
-        this.retryAt=Math.max(this.retryAt,performance.now()+delay);
-        if(request.method!=='DELETE'&&attempt<2)continue;
-      }
-      return response;
+      await this.acquire();
+      try {
+        this.requests++;this.tick();
+        const response=await this.transfer(request);
+        response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
+        this.bytes+=response.data.byteLength;this.tick();
+        // DELETE/MOVE can commit before an error response. Reconcile with fresh
+        // metadata instead of repeating either non-idempotent operation. A MOVE
+        // retry would turn an accepted creation into a misleading source 404.
+        if(response.status===429||response.status>=500) {
+          this.parallelism=Math.max(1,Math.floor(this.parallelism/2));this.successes=0;this.recoverAt=performance.now()+60000;
+          const hint=response.headers['retry-after'];
+          const requested=hint?(/^[\d.]+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now()):0;
+          const delay=Math.min(300000,Math.max(Number.isFinite(requested)?requested:0,250*3**attempt*(.8+Math.random()*.4)));
+          // Share the server cooldown with sibling workers and add jitter so
+          // reconnecting devices do not retry in lockstep. Pause remains immediate.
+          this.retryAt=Math.max(this.retryAt,performance.now()+delay);
+          if(!['DELETE','MOVE'].includes(request.method)&&attempt<2)continue;
+        } else if(response.status>=200&&response.status<400&&this.parallelism<this.settings.concurrency) {
+          if(++this.successes>=20&&performance.now()>=this.recoverAt){this.parallelism++;this.successes=0;this.recoverAt=performance.now()+60000;}
+        }
+        return response;
+      } finally {this.inFlight--;for(const wake of this.waiters)wake();}
     }
   }
   async ensureRoot():Promise<void> {
     const response=await this.request('PROPFIND','',{Depth:'0','Content-Type':'application/xml'},BODY);
     if(response.status===404)throw new Error('The remote folder does not exist. Create the chosen folder in OpenCloud first.');
-    if(response.status!==207)throw new DavError(response.status);
+    if(response.status!==207)throw this.failure(response,'PROPFIND','');
     this.parse(response,'');this.ensured.add('');
   }
   async ensureDirectory(path:string):Promise<void> {
@@ -86,7 +117,7 @@ export class DavClient {
     const pending=this.ensuring.get(path);if(pending)return pending;
     const create=(async()=>{
       const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
-      if(path){await this.ensureDirectory(parent);const response=await this.request('MKCOL',path);if(![201,405].includes(response.status))throw new DavError(response.status);}
+      if(path){await this.ensureDirectory(parent);const response=await this.request('MKCOL',path);if(![201,405].includes(response.status))throw this.failure(response,'MKCOL',path);}
       this.ensured.add(path);
     })();
     this.ensuring.set(path,create);
@@ -129,28 +160,28 @@ export class DavClient {
   }
   async list(path:string):Promise<RemoteEntry[]> {
     const response=await this.request('PROPFIND',path,{Depth:'1','Content-Type':'application/xml'},BODY);
-    if(response.status!==207)throw new DavError(response.status);
+    if(response.status!==207)throw this.failure(response,'PROPFIND',path);
     return this.parse(response,path);
   }
   async stat(path:string):Promise<RemoteEntry|null> {
     const response=await this.request('PROPFIND',path,{Depth:'0','Content-Type':'application/xml'},BODY);
     if(response.status===404)return null;
-    if(response.status!==207)throw new DavError(response.status);
+    if(response.status!==207)throw this.failure(response,'PROPFIND',path);
     const result=this.parse(response,path);return result.find(entry=>entry.path===path)??null;
   }
   async download(path:string,etag:string):Promise<Uint8Array> {
     const response=await this.request('GET',path,{'If-Match':etag});
-    if(response.status!==200)throw new DavError(response.status);
+    if(response.status!==200)throw this.failure(response,'GET',path);
     if(!response.headers.etag)throw new Error('OpenCloud returned a file without an ETag. Its version cannot be verified.');
     // Some WebDAV frontends ignore GET conditions: verify the returned validator.
-    if(response.headers.etag!==etag)throw new DavError(412);
+    if(response.headers.etag!==etag)throw new DavError(412,'GET',path);
     return new Uint8Array(response.data);
   }
   async upload(path:string,data:Uint8Array,etag?:string,allowVerificationDownload=true):Promise<RemoteEntry> {
     safePath(path);await this.ensureDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');
     if(etag) {
       const response=await this.request('PUT',path,{'If-Match':etag,'Content-Type':'application/octet-stream'},arrayBuffer(data));
-      if(![200,201,204].includes(response.status))throw new DavError(response.status);
+      if(![200,201,204].includes(response.status))throw this.failure(response,'PUT',path);
       if(response.headers.etag&&/^"[^"\r\n]*"$/.test(response.headers.etag))return {path,etag:response.headers.etag,directory:false,size:data.length};
     } else {
       // OpenCloud can ignore If-None-Match on PUT. Stage then MOVE with
@@ -158,11 +189,11 @@ export class DavClient {
       await this.ensureDirectory(INTERNAL+'/staging');
       const staging=INTERNAL+'/staging/'+crypto.randomUUID();
       const put=await this.request('PUT',staging,{'Content-Type':'application/octet-stream'},arrayBuffer(data));
-      if(![200,201,204].includes(put.status))throw new DavError(put.status);
+      if(![200,201,204].includes(put.status))throw this.failure(put,'PUT',path);
       const moved=await this.request('MOVE',staging,{Destination:this.url(path),Overwrite:'F'});
       if(![201,204].includes(moved.status)) {
         await this.request('DELETE',staging).catch(()=>undefined);
-        throw new DavError(moved.status);
+        throw this.failure(moved,'MOVE',path);
       }
       if(moved.headers.etag&&/^"[^"\r\n]*"$/.test(moved.headers.etag))return {path,etag:moved.headers.etag,directory:false,size:data.length};
     }
@@ -180,17 +211,19 @@ export class DavClient {
     if(current.directory)throw new Error('A remote folder occupies the path of the deleted note.');
     if(current.etag!==etag)throw new DavError(412);
     const response=await this.request('DELETE',path,{'If-Match':etag});
-    if(![204,404].includes(response.status))throw new DavError(response.status);
+    if(![204,404].includes(response.status))throw this.failure(response,'DELETE',path);
   }
   async verifyCapabilities():Promise<void> {
     await this.ensureDirectory(INTERNAL+'/probes');
     const id=crypto.randomUUID();const one=INTERNAL+'/probes/'+id;const two=one+'-other';
     try {
-      const first=await this.request('PUT',one,{},'one');if(![201,204].includes(first.status))throw new DavError(first.status);
+      const first=await this.request('PUT',one,{},'one');if(![201,204].includes(first.status))throw this.failure(first,'PUT',one);
       const wrong=await this.request('PUT',one,{'If-Match':'"opencloud-sync-invalid-etag"'},'must-not-write');
+      if(wrong.status===429||wrong.status>=500)throw this.failure(wrong,'PUT',one);
       if(wrong.status!==412)throw new Error('This server does not enforce conditional updates. Sync remains stopped.');
-      const second=await this.request('PUT',two,{},'two');if(![201,204].includes(second.status))throw new DavError(second.status);
+      const second=await this.request('PUT',two,{},'two');if(![201,204].includes(second.status))throw this.failure(second,'PUT',two);
       const move=await this.request('MOVE',two,{Destination:this.url(one),Overwrite:'F'});
+      if(move.status===429||move.status>=500)throw this.failure(move,'MOVE',one);
       if(move.status!==412)throw new Error('This server does not enforce safe file creation. Sync remains stopped.');
     } finally {await this.request('DELETE',one).catch(()=>undefined);await this.request('DELETE',two).catch(()=>undefined);}
   }

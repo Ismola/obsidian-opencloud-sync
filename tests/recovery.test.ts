@@ -183,3 +183,153 @@ test('a throttled DELETE is not retried but shares its cooldown with other reque
   const next=client.request('PROPFIND','');const settled=Promise.allSettled([next]);
   await new Promise(resolve=>setTimeout(resolve,10));const duringCooldown=calls;client.stop();await settled;assert.equal(duringCooldown,1);
 });
+
+test('a persistent HTTP 500 on one file preserves its job while other downloads finish',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();let failing=true;let attempts=0;let saved:State|undefined;
+  remote.set('broken.md','pending');for(let i=0;i<100;i++)remote.set(`healthy-${i}.txt`,'healthy');
+  const transport:Transport=async request=>{
+    if(failing&&request.method==='GET'&&relative(request.url,remote)==='broken.md'){
+      attempts++;return {status:500,headers:{'X-Request-ID':'trace-500'},data:new ArrayBuffer(0)};
+    }
+    return remote.transport(request);
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async state=>{saved=structuredClone(state);});
+  await engine.sync();assert.equal(engine.progress.phase,'retrying');assert.equal(engine.progress.failed,1);
+  assert.match(engine.progress.error,/HTTP 500\. GET \/broken.md \(request trace-500\)/);
+  assert.equal(attempts,3);assert.equal(local.files.size,100);assert.deepEqual(saved?.pendingPaths,['broken.md']);
+  assert.equal(engine.state.baselines['broken.md'],undefined);assert.equal(engine.state.lastSuccess,0);
+  failing=false;const restarted=new SyncEngine(settings(),'fake',local,transport,saved,async()=>{});await ok(restarted);
+  assert.equal(local.text('broken.md'),'pending');assert.equal(restarted.progress.failed,0);assert.equal(restarted.progress.error,'');
+});
+
+test('a failed file is attempted once per cycle while discovery scans additional batches',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();let attempts=0;
+  remote.set('broken.md','pending');for(let i=0;i<80;i++)remote.set(`folder-${i}/note.txt`,'healthy');
+  const transport:Transport=async request=>{
+    if(request.method==='GET'&&relative(request.url,remote)==='broken.md'){
+      attempts++;return {status:500,headers:{},data:new ArrayBuffer(0)};
+    }
+    return remote.transport(request);
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await engine.sync();
+  assert.equal(engine.progress.phase,'retrying');assert.equal(attempts,3);assert.equal(local.files.size,80);
+  assert.equal(engine.progress.failed,1);assert.equal(engine.state.discovery,undefined);
+});
+
+test('a committed MOVE followed by HTTP 500 is not blindly repeated and converges next check',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();local.set('new.txt','mine');let injected=false;let moves=0;
+  const transport:Transport=async request=>{
+    const response=await remote.transport(request);
+    if(request.method==='MOVE'&&relative(request.headers.Destination!,remote)==='new.txt'){
+      moves++;if(!injected){injected=true;return {status:500,headers:{},data:new ArrayBuffer(0)};}
+    }
+    return response;
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await engine.sync();
+  assert.equal(engine.progress.phase,'retrying');assert.equal(moves,1);assert.equal(engine.state.baselines['new.txt'],undefined);
+  assert.equal(decode(remote.files.get('new.txt')!),'mine');await ok(engine);
+  assert.equal(moves,1);assert.deepEqual(engine.state.conflicts,{});assert.equal(engine.pending,0);
+});
+
+test('a committed PUT followed by HTTP 500 preserves the accepted contents without a conflict',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();remote.set('note.md','before');let injected=false;
+  const transport:Transport=async request=>{
+    const response=await remote.transport(request);
+    if(!injected&&request.method==='PUT'&&relative(request.url,remote)==='note.md'){
+      injected=true;return {status:500,headers:{},data:new ArrayBuffer(0)};
+    }
+    return response;
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await ok(engine);
+  local.set('note.md','after');engine.mark('note.md');await ok(engine);
+  assert.equal(decode(remote.files.get('note.md')!),'after');assert.deepEqual(engine.state.conflicts,{});
+});
+
+test('a DELETE returning HTTP 500 after commit never deletes a recreated remote file',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();remote.set('note.md','before');let deletes=0;
+  const transport:Transport=async request=>{
+    const response=await remote.transport(request);
+    if(request.method==='DELETE'&&relative(request.url,remote)==='note.md'){
+      deletes++;remote.set('note.md','recreated by another device');return {status:500,headers:{},data:new ArrayBuffer(0)};
+    }
+    return response;
+  };
+  const config=settings();config.syncDeletions=true;
+  const engine=new SyncEngine(config,'fake',local,transport,undefined,async()=>{});await ok(engine);
+  await local.trash('note.md');engine.mark('note.md');await engine.sync();
+  assert.equal(engine.progress.phase,'retrying');assert.equal(deletes,1);assert.ok(engine.state.baselines['note.md']);
+  await ok(engine);assert.equal(deletes,1);assert.equal(decode(remote.files.get('note.md')!),'recreated by another device');
+  assert.equal(local.text(engine.state.conflicts['note.md']!.copyPath),'recreated by another device');
+});
+
+test('a widespread server failure bounds requests and rotates failed jobs behind unattempted work',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();let firstCycle=true;let saved:State|undefined;const failed=new Set<string>();
+  for(let i=0;i<100;i++)remote.set(`note-${i}.md`,'note');
+  const transport:Transport=async request=>{
+    const path=relative(request.url,remote);
+    if(request.method==='GET'&&(firstCycle||failed.has(path))){failed.add(path);return {status:503,headers:{},data:new ArrayBuffer(0)};}
+    return remote.transport(request);
+  };
+  const config=settings();config.concurrency=1;
+  const engine=new SyncEngine(config,'fake',local,transport,undefined,async state=>{saved=structuredClone(state);});
+  await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(failed.size,4);
+  assert.equal(saved?.pendingPaths?.length,100);assert.equal(engine.state.lastSuccess,0);
+  assert.ok(!failed.has(saved!.pendingPaths![0]!));
+  firstCycle=false;await engine.sync();assert.equal(local.files.size,96);assert.equal(engine.pending,4);
+});
+
+test('a failing folder listing cannot authorize remote deletions or discard its cache',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();remote.set('folder/note.md','keep');let failing=false;
+  const transport:Transport=request=>failing&&request.method==='PROPFIND'&&request.headers.Depth==='1'&&relative(request.url,remote)==='folder'
+    ?Promise.resolve({status:500,headers:{},data:new ArrayBuffer(0)}):remote.transport(request);
+  const config=settings();config.syncDeletions=true;
+  const engine=new SyncEngine(config,'fake',local,transport,undefined,async()=>{});await ok(engine);
+  const cache=structuredClone(engine.state.directories);remote.remove('folder/note.md');failing=true;await engine.sync();
+  assert.equal(engine.progress.phase,'error');assert.match(engine.progress.error,/PROPFIND \/folder/);
+  assert.deepEqual(engine.state.directories,cache);assert.equal(local.text('folder/note.md'),'keep');assert.ok(engine.state.baselines['folder/note.md']);
+  failing=false;await ok(engine);assert.equal(local.files.has('folder/note.md'),false);
+});
+
+test('HTTP diagnostics omit response bodies, server URLs, and malformed request identifiers',async()=>{
+  const client=new DavClient(settings(),'fake-secret',async()=>({status:500,headers:{'x-request-id':'unsafe secret\nheader'},data:encode('private server details').buffer as ArrayBuffer}));
+  await assert.rejects(client.stat('folder/note.md'),error=>{
+    assert.match(String(error),/HTTP 500\. PROPFIND \/folder\/note.md/);
+    assert.doesNotMatch(String(error),/secret|https:|private|Authorization/);return true;
+  });
+});
+
+test('temporary server errors automatically reduce actual HTTP concurrency',async()=>{
+  let active=0;let maxAfterError=0;let injected=false;
+  const config=settings();config.concurrency=4;
+  const client=new DavClient(config,'fake',async()=>{
+    active++;
+    if(injected)maxAfterError=Math.max(maxAfterError,active);
+    await new Promise(resolve=>setTimeout(resolve,5));active--;
+    if(!injected){injected=true;return {status:500,headers:{},data:new ArrayBuffer(0)};}
+    return {status:200,headers:{},data:new ArrayBuffer(0)};
+  });
+  await client.request('GET','first.md');assert.equal(client.concurrency,2);
+  await Promise.all(Array.from({length:20},(_,i)=>client.request('GET',`note-${i}.md`)));
+  assert.equal(maxAfterError,2);assert.equal(client.concurrency,2);
+});
+
+test('Pause releases requests waiting for an available HTTP slot',async()=>{
+  let started=0;const config=settings();config.concurrency=1;
+  const client=new DavClient(config,'fake',()=>{started++;return new Promise(()=>{});});
+  const pending=Array.from({length:4},()=>client.request('GET','note.md'));const all=Promise.allSettled(pending);
+  await new Promise(resolve=>setTimeout(resolve,10));client.stop();const result=await all;
+  assert.equal(started,1);assert.ok(result.every(r=>r.status==='rejected'&&/paused/.test(String(r.reason))));
+});
+
+test('a busy server rejecting concurrent downloads converges after automatic throttling',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();let active=0;let rejected=0;
+  for(let i=0;i<60;i++)remote.set(`note-${i}.txt`,'note');
+  const transport:Transport=async request=>{
+    if(request.method!=='GET')return remote.transport(request);
+    const busy=++active>2;await new Promise(resolve=>setTimeout(resolve,5));active--;
+    if(busy){rejected++;return {status:500,headers:{},data:new ArrayBuffer(0)};}
+    return remote.transport(request);
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await ok(engine);
+  assert.ok(rejected>0);assert.equal(local.files.size,60);assert.equal(engine.client.concurrency,1);assert.equal(engine.pending,0);
+});

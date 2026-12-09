@@ -107,7 +107,7 @@ export default class OpenCloudSync extends Plugin {
   private armPoll():void {
     if(this.timer!==undefined)window.clearTimeout(this.timer);
     if(this.stopping||!this.settings.enabled||navigator.onLine===false)return;
-    const delay=this.progress.phase==='error'?Math.min(60000,Math.max(10000,this.settings.pollSeconds*1000)*2**Math.max(0,this.failures-1)*(.9+Math.random()*.2)):this.settings.pollSeconds*1000;
+    const delay=(this.progress.phase==='error'||this.progress.failed>0)?Math.min(60000,Math.max(10000,this.settings.pollSeconds*1000)*2**Math.max(0,this.failures-1)*(.9+Math.random()*.2)):this.settings.pollSeconds*1000;
     this.timer=window.setTimeout(()=>void this.syncNow(),delay);
   }
   private changed(path:string):void {
@@ -128,7 +128,7 @@ export default class OpenCloudSync extends Plugin {
     try {await engine.sync();}catch(error){this.showError(error);}
     finally {
       if(engine===this.engine&&!this.stopping){
-        if(!alreadyRunning)this.failures=engine.progress.phase==='error'?Math.min(6,this.failures+1):0;
+        if(!alreadyRunning)this.failures=(engine.progress.phase==='error'||engine.progress.failed>0)?Math.min(6,this.failures+1):0;
         this.armPoll();
       }
     }
