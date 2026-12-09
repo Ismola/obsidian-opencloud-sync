@@ -15,6 +15,7 @@ export function reserved(path: string): boolean {
 }
 export class Rules {
   private compiled: {rule: Rule; matches: (path: string)=>boolean}[];
+  private hasDirectoryExclusions:boolean;
   constructor(rules: Rule[],private excludedPrefixes:string[]=[]) {
     if (!Array.isArray(rules) || rules.length > 64) throw new Error('Use at most 64 file rules.');
     this.compiled = rules.map(rule=>{
@@ -30,9 +31,16 @@ export class Rules {
       try { regex = new RegExp(rule.pattern, 'i'); } catch { throw new Error(`Invalid expression in rule: ${rule.name}`); }
       return {rule, matches: path=>regex.test(path)};
     });
+    this.hasDirectoryExclusions=rules.some(rule=>rule.kind==='regex'&&rule.mode==='ignore');
   }
   rule(path: string): Rule | undefined {
     if (reserved(path)||this.excludedPrefixes.some(p=>path===p||path.startsWith(p+'/'))) return undefined;
+    // A folder excluded during discovery also excludes its local descendants.
+    // Default extension-only policies avoid this ancestor walk entirely.
+    if(this.hasDirectoryExclusions)for(let slash=path.lastIndexOf('/');slash>=0;slash=path.lastIndexOf('/',slash-1)) {
+      if(this.skipDirectory(path.slice(0,slash)))return undefined;
+      if(slash===0)break;
+    }
     return this.compiled.find(item=>item.matches(path))?.rule;
   }
   mode(path: string): Mode { return this.rule(path)?.mode ?? 'ignore'; }

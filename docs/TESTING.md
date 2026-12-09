@@ -12,7 +12,8 @@ for permanent replacement without backups or local trash. The isolated real
 Obsidian/NAS fixture checks cancellation, new downloads, divergent local notes,
 permanent removal of a local-only nested note, pruning its old empty folders,
 preservation of an upload-only image and absence of NAS writes during recovery.
-One GET 403 is deliberately injected. The fixture then goes offline, reloads the
+A deliberately hung metadata request verifies that the button releases the old
+engine immediately. One GET 403 is deliberately injected. The fixture then goes offline, reloads the
 plugin with a deliberately truncated main cache, and verifies that the separate
 recovery marker preserves read-only recovery. Reconnection finishes the reset,
 removes the marker and resumes ordinary two-way uploads. A 390-pixel viewport
@@ -93,7 +94,7 @@ cannot be safely distinguished from manual folders and are not swept automatical
 
 ## Automated regression suite
 
-`npm test`: **153 tests passed, 0 failed**. The suite covers:
+`npm test`: **154 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.

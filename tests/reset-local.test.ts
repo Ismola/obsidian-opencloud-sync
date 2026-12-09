@@ -144,3 +144,11 @@ test('failure committing recovery completion retains its mode and safely replays
   await engine.beginRecovery();await engine.sync();assert.ok(engine.state.recovery);assert.ok(saved?.recovery);assert.equal(engine.progress.phase,'error');
   const restarted=f.make(saved);await restarted.sync();assert.equal(restarted.state.recovery,undefined);assert.equal(f.local.text('note.md'),'NAS');readOnly(f.remote);
 });
+
+test('reset preserves files inside a directory excluded by a folder-only regex',async()=>{
+  const f=fixture();f.config.rules.unshift({name:'Private folder',kind:'regex',pattern:'^Private/$',mode:'ignore'});
+  f.local.set('Private/keep.md','private local note');f.local.set('Private/Nested/keep.txt','private nested note');
+  const engine=f.make();await engine.beginRecovery();await engine.sync();
+  assert.equal(f.local.text('Private/keep.md'),'private local note');assert.equal(f.local.text('Private/Nested/keep.txt'),'private nested note');
+  assert.equal(f.remote.calls.some(c=>c.path.startsWith('Private/')),false);
+});

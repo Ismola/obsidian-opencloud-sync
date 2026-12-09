@@ -1,0 +1,91 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.12",
+  "bundleSha256": "18782db26641bcdedbaa7351ea8474ea3ed88a3e7029f4efc7dea46b63dc8700",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 8559
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 1945
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 2964
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 1945
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3120
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2512
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "use_all_remote_button_resolves_all_60_conflicts_beyond_the_50_visible_rows",
+      "passed": true,
+      "layout": {
+        "viewportWidth": 390,
+        "overflow": false,
+        "buttons": [
+          {
+            "height": 44,
+            "width": 151
+          },
+          {
+            "height": 44,
+            "width": 151
+          },
+          {
+            "height": 44,
+            "width": 151
+          }
+        ]
+      },
+      "elapsedMs": 12084
+    },
+    {
+      "name": "use_all_local_button_uploads_healthy_notes_and_preserves_denied_conflict_with_visible_error",
+      "passed": true,
+      "resolved": 11,
+      "failed": 1,
+      "injected_response": true
+    },
+    {
+      "name": "bulk_local_retry_resolves_remaining_conflict_and_removes_empty_conflict_folder",
+      "passed": true
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing.",
+    "A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.",
+    "One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks."
+  ]
+}
