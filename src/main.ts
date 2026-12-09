@@ -1,13 +1,14 @@
 import { Plugin, TFile, TFolder, Notice, normalizePath, requestUrl } from 'obsidian';
 import type { Settings, State, Progress } from './types';
-import { DEFAULTS, idleProgress } from './types';
-import { SyncEngine } from './engine';
+import { DEFAULTS, emptyState, idleProgress } from './types';
+import { SyncEngine, targetKey } from './engine';
 import { ObsidianVault } from './local';
 import { SyncSettingsTab } from './settings';
 import { SyncStatusView, VIEW_TYPE } from './view';
 import { Rules } from './rules';
 import { ExplorerStatus } from './explorer';
 import { FailureAlerts } from './alerts';
+import { SyncStoppedError } from './util';
 
 export default class OpenCloudSync extends Plugin {
   settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
@@ -21,8 +22,11 @@ export default class OpenCloudSync extends Plugin {
   private failures=0;
   private failureAlerts=new FailureAlerts();
   private failureNotice:Notice|undefined;
+  resetting=false;
+  private recoveryBarrier:string|undefined;
   private get statePath():string{return normalizePath((this.manifest.dir??this.app.vault.configDir+'/plugins/'+this.manifest.id)+'/state-v1.json');}
   private get pendingPath():string{return this.statePath.replace(/\.json$/,'.pending.json');}
+  private get recoveryPath():string{return this.statePath.replace(/\.json$/,'.recovery.json');}
   async onload():Promise<void> {
     const savedSettings=await this.loadData() as Partial<Settings>|null;
     this.settings={...structuredClone(DEFAULTS),...savedSettings};
@@ -61,6 +65,24 @@ export default class OpenCloudSync extends Plugin {
     this.progress={...this.progress,phase:'error',error:error instanceof Error?error.message:'Synchronization failed.'};this.update(this.progress);
   }
   private async readState():Promise<State|undefined> {
+    const state=await this.readCache();
+    // A separate, small barrier survives a partially written/corrupt large
+    // cache. It is removed only after committing successful recovery.
+    if(await this.app.vault.adapter.exists(this.recoveryPath)) {
+      const marker=JSON.parse(await this.app.vault.adapter.read(this.recoveryPath)) as {target:string;startedAt:number};
+      if(typeof marker.target!=='string'||!Number.isFinite(marker.startedAt))throw new Error('Invalid recovery marker. Use Reset local from NAS to restart recovery.');
+      this.recoveryBarrier=marker.target;
+      if(marker.target===targetKey(this.settings)) {
+        const restored=state?.target===marker.target?state:emptyState(marker.target);
+        // If the cache says completed but the commit was interrupted, replay
+        // recovery safely rather than starting ordinary uploads.
+        restored.recovery??={stage:'discovering',startedAt:marker.startedAt};
+        return restored;
+      }
+    }
+    return state;
+  }
+  private async readCache(quiet=false):Promise<State|undefined> {
     try {
       if(!await this.app.vault.adapter.exists(this.statePath))return undefined;
       const state=JSON.parse(await this.app.vault.adapter.read(this.statePath)) as State;
@@ -73,15 +95,18 @@ export default class OpenCloudSync extends Plugin {
       }catch{new Notice('OpenCloud Sync will recover pending work from local file changes.');}
       return state;
     } catch {
-      new Notice('OpenCloud Sync will rebuild its cache and preserve differing files as conflicts.');return undefined;
+      if(!quiet)new Notice('OpenCloud Sync will rebuild its synchronization cache.');return undefined;
     }
   }
   private persist(state:State):Promise<void> {
     const snapshot=JSON.stringify(state);
     const pending=JSON.stringify({target:state.target,paths:state.pendingPaths??[]});
+    const recovery=state.recovery?JSON.stringify({target:state.target,startedAt:state.recovery.startedAt}):undefined;
     const task=this.writeQueue.catch(()=>undefined).then(async()=>{
+      if(recovery&&this.recoveryBarrier!==state.target){await this.app.vault.adapter.write(this.recoveryPath,recovery);this.recoveryBarrier=state.target;}
       await this.app.vault.adapter.write(this.statePath,snapshot);
       await this.app.vault.adapter.write(this.pendingPath,pending);
+      if(!recovery&&this.recoveryBarrier===state.target){await this.app.vault.adapter.remove(this.recoveryPath);this.recoveryBarrier=undefined;}
     });
     this.writeQueue=task;return task;
   }
@@ -90,7 +115,7 @@ export default class OpenCloudSync extends Plugin {
     const task=this.writeQueue.catch(()=>undefined).then(()=>this.app.vault.adapter.write(this.pendingPath,pending));
     this.writeQueue=task;return task;
   }
-  private async start():Promise<void> {
+  private async start(resetLocal=false):Promise<void> {
     const generation=++this.generation;
     this.failures=0;
     this.stopping=false;
@@ -98,12 +123,13 @@ export default class OpenCloudSync extends Plugin {
     const token=this.app.secretStorage.getSecret(this.settings.secretName);
     if(!token)throw new Error('Select an OpenCloud app token from the Obsidian keychain.');
     new Rules(this.settings.rules);
-    this.saved=await this.readState();
+    this.saved=resetLocal?await this.readCache(true):await this.readState();
     if(this.stopping||generation!==this.generation)return;
     this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
       const response=await requestUrl({...request,throw:false});
       return {status:response.status,headers:response.headers,data:response.arrayBuffer};
     },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path),(target,paths)=>this.persistQueue(target,paths));
+    if(resetLocal)await this.engine.beginRecovery();
     this.explorer?.configure();
     this.armPoll();void this.syncNow();
   }
@@ -179,6 +205,19 @@ export default class OpenCloudSync extends Plugin {
     this.configuration=task;await task;
   }
   async toggle():Promise<void>{await this.configure({...this.settings,enabled:!this.settings.enabled});}
+  async resetLocalFromRemote():Promise<void> {
+    if(this.resetting)return;
+    this.resetting=true;
+    const task=this.configuration.catch(()=>undefined).then(async()=>{
+      await this.stop();this.engine=null;
+      this.recoveryBarrier=undefined;
+      this.settings.enabled=true;await this.saveData(this.settings);
+      await this.start(true);await this.openStatus();
+    });
+    this.configuration=task;
+    try{await task;}catch(error){this.showError(error);throw error;}
+    finally{this.resetting=false;this.update(this.progress);}
+  }
   async setKeepScreenAwake(enabled:boolean):Promise<void> {
     this.settings.keepScreenAwake=enabled;
     for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.updateAwake();
@@ -199,7 +238,9 @@ export default class OpenCloudSync extends Plugin {
     this.stopping=true;this.generation++;
     if(this.timer!==undefined)window.clearTimeout(this.timer);
     if(this.debounce!==undefined)window.clearTimeout(this.debounce);
-    this.engine?.stop();await this.engine?.flush();await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
+    this.engine?.stop();
+    try{await this.engine?.flush();}catch(error){if(!(error instanceof SyncStoppedError))throw error;}
+    await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
   }
   onunload():void {
     this.failureNotice?.hide();

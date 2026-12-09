@@ -1,5 +1,31 @@
 # Large vaults, concurrent clients and recovery
 
+## Local reset and targeted conflict refresh in 0.1.12
+
+The complex **50,000-note / six-client / 20,000 ignored-file** synthetic workload
+was rerun, including 5,001 folders and paths up to ten folder levels deep. Two
+clients reset their entire note sets from the remote while the other four polled.
+Both discarded stale local edits and 100 local-only notes each, preserved an
+ignored image, and converged to the NAS fixtures without any remote writes.
+
+That reset round took **11.9 seconds** in the indexed in-memory transport,
+including **2.24 seconds** of cloned/serialized state persistence (174 MB total
+across both clients). Recovery checkpoints are time-based, approximately every
+five seconds, rather than a full cache write after every file or small chunk.
+The next unchanged round used **one request per client, zero local reads and
+zero state persistence**. Whole-process peak RSS was 2,416 MiB across six vaults,
+engines and server fixtures; this is not memory per phone or a NAS speed claim.
+
+Two regression workloads use **600 stale conflicts** each. Targeted and bulk
+refresh update their snapshots without invalidating or recursively listing the
+remote tree. A second explicit choice resolves stable versions; constantly
+changing files retain their previous conflict after three bounded GET attempts.
+Existing bulk-resolution checkpoints and failure isolation remain in place.
+
+Report: [stress-0.1.12.json](../artifacts/stress-0.1.12.json).
+Real Obsidian/NAS reset, offline-cache recovery and stale-conflict buttons are
+covered separately in [TESTING.md](TESTING.md).
+
 ## Bulk conflict work in 0.1.11
 
 Bulk choices use the configured transfer concurrency and checkpoint after each

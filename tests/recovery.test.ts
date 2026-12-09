@@ -165,7 +165,7 @@ test('refreshing a hot conflict retains its previous copy when 412 retries are d
   const remote=new MemoryDav();const local=new MemoryVault();local.set('note.md','local');remote.set('note.md','remote');let hot=false;
   const transport:Transport=request=>hot&&request.method==='GET'?Promise.resolve({status:412,headers:{},data:new ArrayBuffer(0)}):remote.transport(request);
   const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await ok(engine);
-  const previous=engine.state.conflicts['note.md']!;hot=true;await engine.refreshConflict('note.md');
+  const previous=engine.state.conflicts['note.md']!;hot=true;await assert.rejects(engine.refreshConflict('note.md'),/412/);
   assert.equal(engine.state.conflicts['note.md']?.copyPath,previous.copyPath);assert.equal(local.text(previous.copyPath),'remote');
 });
 

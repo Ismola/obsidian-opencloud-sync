@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SyncEngine } from '../src/engine';
+import { CONFLICT_DIR } from '../src/rules';
+import { MemoryDav, MemoryVault, settings, decode, encode } from './helpers';
+import type { State, Transport } from '../src/types';
+
+function fixture(transport?: (remote:MemoryDav)=>Transport) {
+  const remote=new MemoryDav(),local=new MemoryVault();let saved:State|undefined;let saves=0;
+  const config=settings();
+  const persist=async(state:State)=>{saved=structuredClone(state);saves++;};
+  const make=(state?:State)=>new SyncEngine(config,'fake',local,transport?transport(remote):remote.transport,state,persist);
+  const engine=make();
+  return {remote,local,config,engine,make,get saved(){return saved;},get saves(){return saves;}};
+}
+const readOnly=(remote:MemoryDav)=>assert.ok(remote.calls.every(call=>['PROPFIND','GET'].includes(call.method)),JSON.stringify(remote.calls));
+
+test('reset replaces divergent files, downloads missing notes and permanently removes local-only notes without backups or NAS writes',async()=>{
+  const f=fixture();const {local,remote,engine}=f;
+  local.set('Projects/one.md','local');remote.set('Projects/one.md','NAS');
+  local.set('old/nested/local.txt','only local');remote.set('Journal/2026/new.txt','new NAS');
+  local.set('Images/picture.png','image',true);remote.set('Images/picture.png','NAS image');
+  local.set('manual.pdf','PDF');remote.set('remote-photo.jpg','NAS only image');local.set('.obsidian/keep.md','config');
+  local.trash=async()=>{throw Error('Recovery must not use local trash');};
+  await engine.beginRecovery();assert.ok(f.saved?.recovery);assert.equal(remote.calls.length,0);
+  await engine.sync();assert.equal(engine.progress.phase,'idle',engine.progress.error);assert.equal(engine.state.recovery,undefined);
+  assert.equal(local.text('Projects/one.md'),'NAS');assert.equal(local.text('Journal/2026/new.txt'),'new NAS');
+  assert.equal(local.files.has('old/nested/local.txt'),false);assert.equal(local.dirs.has('old'),false);
+  assert.equal(local.text('Images/picture.png'),'image');assert.equal(local.text('manual.pdf'),'PDF');assert.equal(local.text('.obsidian/keep.md'),'config');
+  assert.equal(local.files.has('remote-photo.jpg'),false);assert.equal(local.files.size,5);assert.ok(engine.state.lastRecovery);
+  readOnly(remote);assert.equal(decode(remote.files.get('Projects/one.md')!),'NAS');
+});
+
+test('reset handles existing conflicts and clears generated conflict copies after committing success',async()=>{
+  const f=fixture();f.local.set('note.md','local');f.remote.set('note.md','NAS');
+  await f.engine.sync();assert.equal(Object.keys(f.engine.state.conflicts).length,1);f.remote.reset();
+  await f.engine.beginRecovery();await f.engine.sync();
+  assert.equal(f.local.text('note.md'),'NAS');assert.deepEqual(f.engine.state.conflicts,{});
+  assert.equal([...f.local.files.keys()].some(path=>path.startsWith(CONFLICT_DIR+'/')),false);readOnly(f.remote);
+});
+
+test('recovery respects download, upload and excluded rules and disables binary backup creation',async()=>{
+  const f=fixture();f.config.rules.unshift({name:'Ignore',kind:'regex',pattern:'^Private/',mode:'ignore'});
+  f.config.rules.unshift({name:'PDF',kind:'extensions',pattern:'pdf',mode:'download'});
+  const engine=f.make();f.local.set('Private/keep.md','private');f.remote.set('Private/keep.md','NAS private');
+  f.local.set('paper.pdf','local PDF');f.remote.set('paper.pdf','NAS PDF');f.local.set('image.png','upload-only',true);
+  const write=f.local.write.bind(f.local);const flags:boolean[]=[];
+  f.local.write=async(path,data,expected,preserveBinary=true)=>{flags.push(preserveBinary);await write(path,data,expected);};
+  await engine.beginRecovery();await engine.sync();assert.equal(engine.progress.phase,'idle',engine.progress.error);
+  assert.equal(f.local.text('Private/keep.md'),'private');assert.equal(f.local.text('paper.pdf'),'NAS PDF');assert.deepEqual(flags,[false]);readOnly(f.remote);
+});
+
+test('incomplete or malformed discovery cannot replace or remove any local file',async()=>{
+  const f=fixture();f.local.set('only.md','local');f.remote.set('folder/remote.md','NAS');f.remote.failPath='folder';
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.engine.progress.phase,'error');
+  assert.equal(f.local.text('only.md'),'local');assert.equal(f.local.writes,0);assert.equal(f.engine.state.recovery?.stage,'discovering');
+  f.remote.failPath=null;f.remote.malformed=true;await f.engine.sync();assert.equal(f.local.text('only.md'),'local');readOnly(f.remote);
+});
+
+test('an omitted remote note is probed directly and is never interpreted as missing',async()=>{
+  const f=fixture(remote=>async request=>{
+    const response=await remote.transport(request);
+    if(request.method==='PROPFIND'&&request.headers.Depth==='1'){
+      const text=decode(new Uint8Array(response.data)).replace(/<d:response><d:href>[^<]*hidden\.md<\/d:href>[\s\S]*?<\/d:response>/g,'');
+      return {...response,data:encode(text).buffer as ArrayBuffer};
+    }
+    return response;
+  });
+  f.local.set('hidden.md','local');f.remote.set('hidden.md','NAS');
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.local.text('hidden.md'),'NAS');
+  assert.ok(f.remote.calls.some(c=>c.method==='PROPFIND'&&c.path==='hidden.md'&&c.depth==='0'));readOnly(f.remote);
+});
+
+test('a failed direct metadata probe retains local files and the recovery barrier',async()=>{
+  const f=fixture();f.local.set('omitted.md','local');f.remote.failPath='omitted.md';
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.local.text('omitted.md'),'local');assert.ok(f.saved?.recovery);
+  assert.equal(f.engine.progress.phase,'retrying');assert.equal(f.engine.pending,1);readOnly(f.remote);
+});
+
+test('interrupted recovery survives restart and never uploads offline edits',async()=>{
+  const f=fixture();f.local.set('note.md','local');f.remote.set('note.md','NAS');f.remote.failPath='note.md';
+  await f.engine.beginRecovery();await f.engine.sync();assert.ok(f.saved?.recovery);f.engine.stop();
+  f.local.set('note.md','offline edit');f.local.set('offline.txt','offline new note');f.remote.failPath=null;
+  const engine=f.make(f.saved);engine.mark('offline.txt');await engine.sync();
+  assert.equal(f.local.text('note.md'),'NAS');assert.equal(f.local.files.has('offline.txt'),false);assert.equal(engine.state.recovery,undefined);readOnly(f.remote);
+});
+
+test('local edits during downloads remain queued and are replaced safely on the next recovery check',async()=>{
+  const f=fixture();f.local.set('note.md','local');f.remote.set('note.md','NAS');
+  f.remote.afterGet=path=>{if(path==='note.md'){f.local.set(path,'editing');f.engine.mark(path);}};
+  await f.engine.beginRecovery();await f.engine.sync();assert.ok(f.saved?.recovery);assert.equal(f.local.text('note.md'),'editing');
+  f.remote.afterGet=null;await f.engine.sync();assert.equal(f.local.text('note.md'),'NAS');assert.equal(f.engine.state.recovery,undefined);readOnly(f.remote);
+});
+
+test('changed remote ETags are refreshed on the next recovery check',async()=>{
+  const f=fixture();f.remote.set('note.md','old NAS');f.local.set('note.md','local');
+  const download=f.engine.client.download.bind(f.engine.client);let once=true;
+  f.engine.client.download=async(...args)=>{if(once){once=false;f.remote.set('note.md','new NAS');}return download(...args);};
+  await f.engine.beginRecovery();await f.engine.sync();assert.ok(f.saved?.recovery);assert.equal(f.local.text('note.md'),'local');
+  await f.engine.sync();assert.equal(f.local.text('note.md'),'new NAS');assert.equal(f.engine.state.recovery,undefined);readOnly(f.remote);
+});
+
+test('pause retains recovery and unprocessed files, then a new engine continues',async()=>{
+  const f=fixture();for(let i=0;i<90;i++){f.remote.set(`deep/note-${i}.md`,'NAS');f.local.set(`deep/note-${i}.md`,'local');}
+  const download=f.engine.client.download.bind(f.engine.client);let count=0;
+  f.engine.client.download=async(...args)=>{const data=await download(...args);if(++count===4)f.engine.stop();return data;};
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.engine.progress.phase,'paused');assert.ok(f.saved?.recovery);
+  const engine=f.make(f.saved);await engine.sync();assert.equal(engine.state.recovery,undefined);assert.equal(f.local.text('deep/note-89.md'),'NAS');readOnly(f.remote);
+});
+
+test('recovery uses bounded concurrency and time-based checkpoints rather than a whole-cache write per file',async()=>{
+  const f=fixture();for(let i=0;i<1200;i++)f.remote.set(`Projects/area-${i%30}/deep/note-${i}.md`,'NAS');
+  let active=0,maximum=0;const download=f.engine.client.download.bind(f.engine.client);
+  f.engine.client.download=async(...args)=>{active++;maximum=Math.max(maximum,active);try{await new Promise(resolve=>setTimeout(resolve,1));return await download(...args);}finally{active--;}};
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.engine.state.recovery,undefined);assert.equal(f.local.files.size,1200);
+  assert.ok(maximum<=f.config.concurrency);assert.ok(f.saves<=8,`${f.saves} cache writes`);readOnly(f.remote);
+});
+
+test('a widespread failure has bounded requests and leaves all unfinished notes queued',async()=>{
+  const f=fixture(remote=>async request=>request.method==='GET'?{status:403,headers:{},data:new ArrayBuffer(0)}:remote.transport(request));
+  for(let i=0;i<1000;i++)f.remote.set(`note-${i}.md`,'NAS');
+  let gets=0;const download=f.engine.client.download.bind(f.engine.client);f.engine.client.download=async(...args)=>{gets++;return download(...args);};
+  await f.engine.beginRecovery();await f.engine.sync();assert.ok(gets<=f.config.concurrency*2);assert.equal(f.engine.pending,1000);assert.ok(f.saved?.recovery);readOnly(f.remote);
+});
+
+test('recovery barrier blocks single and bulk conflict operations even between polls',async()=>{
+  const f=fixture();await f.engine.beginRecovery();
+  await assert.rejects(f.engine.resolve('note.md','local'),/Finish the local reset/);
+  await assert.rejects(f.engine.resolveAll('local'),/Finish the local reset/);
+  await assert.rejects(f.engine.refreshConflict('note.md'),/Finish the local reset/);readOnly(f.remote);
+});
+
+test('reset restores a locally deleted tracked note even when normal deletion propagation is enabled',async()=>{
+  const f=fixture();f.config.syncDeletions=true;f.remote.set('tracked.md','NAS');
+  await f.engine.sync();f.local.files.delete('tracked.md');f.engine.mark('tracked.md');f.remote.reset();
+  await f.engine.beginRecovery();await f.engine.sync();assert.equal(f.local.text('tracked.md'),'NAS');readOnly(f.remote);
+});
+
+test('failure committing recovery completion retains its mode and safely replays after restart',async()=>{
+  const f=fixture();f.local.set('note.md','local');f.remote.set('note.md','NAS');let saved:State|undefined;
+  const engine=new SyncEngine(f.config,'fake',f.local,f.remote.transport,undefined,async state=>{
+    if(!state.recovery&&state.lastRecovery)throw Error('Completion storage unavailable');saved=structuredClone(state);
+  });
+  await engine.beginRecovery();await engine.sync();assert.ok(engine.state.recovery);assert.ok(saved?.recovery);assert.equal(engine.progress.phase,'error');
+  const restarted=f.make(saved);await restarted.sync();assert.equal(restarted.state.recovery,undefined);assert.equal(f.local.text('note.md'),'NAS');readOnly(f.remote);
+});

@@ -5,6 +5,35 @@ and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricte
 to new subfolders of a dedicated development-test prefix. No production vault
 was copied, modified, or benchmarked.
 
+## Local reset and stale conflicts in 0.1.12
+
+The dashboard and settings expose **Reset local from NAS**, with a confirmation
+for permanent replacement without backups or local trash. The isolated real
+Obsidian/NAS fixture checks cancellation, new downloads, divergent local notes,
+permanent removal of a local-only nested note, pruning its old empty folders,
+preservation of an upload-only image and absence of NAS writes during recovery.
+One GET 403 is deliberately injected. The fixture then goes offline, reloads the
+plugin with a deliberately truncated main cache, and verifies that the separate
+recovery marker preserves read-only recovery. Reconnection finishes the reset,
+removes the marker and resumes ordinary two-way uploads. A 390-pixel viewport
+checks the reset button's touch target and horizontal overflow.
+
+The same UI fixture verifies automatic snapshot refresh after 12 remote conflicts
+change, followed by a successful second bulk choice. **Refresh all conflicts**
+updates another 12 conflicts without a recursive tree listing or NAS writes,
+then **Use all remote** resolves them. Unit tests cover two sets of **600 stale
+conflicts**, bounded retries on a constantly changing remote, interruption,
+permanent local deletion, corrupt-listing safety and failed completion storage.
+
+```sh
+OCS_RESET_LOCAL_FIXTURE=1 OCS_BULK_CONFLICT_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 python scripts/obsidian-live.py
+```
+
+Results and exact tested bundle SHA-256:
+[obsidian-reset-local.json](../artifacts/obsidian-reset-local.json).
+The injected 403 and truncated cache are controlled fault tests, not observed NAS
+failures. These are desktop tests; Android/iOS hardware was not tested.
+
 ## Bulk conflict actions and failure notices in 0.1.11
 
 The real Obsidian/NAS fixture creates 60 simultaneous conflicts, shows 50 individual
@@ -64,7 +93,7 @@ cannot be safely distinguished from manual folders and are not swept automatical
 
 ## Automated regression suite
 
-`npm test`: **134 tests passed, 0 failed**. The suite covers:
+`npm test`: **153 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -391,5 +420,6 @@ in that output is a redaction; the requests actually targeted the NAS.
 - File badges decorate Obsidian's core Files explorer. Alternative file-explorer
   plugins are not automatically decorated.
 - Default bilateral formats are MD/TXT. Advanced rules may permit binary
-  downloads; binary overwrites retain local backup copies, while MD/TXT writes
+  downloads; ordinary binary overwrites retain local backup copies (the explicit
+  local reset creates none), while MD/TXT writes
   use Obsidian's atomic text-processing API.

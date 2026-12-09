@@ -52,3 +52,9 @@
 .ocs-bulk-error{color:var(--text-warning)}
 .ocs-sync-notice{display:flex;flex-direction:column;gap:7px;line-height:1.4;overflow-wrap:anywhere}
 .ocs-sync-notice .ocs-notice-open{align-self:flex-start;min-height:32px;margin-top:2px;padding:5px 10px;border-radius:7px;font-size:var(--font-ui-small)}
+
+.opencloud-sync-panel .ocs-recovery {display:flex;align-items:center;gap:16px;margin:20px 0;padding:16px;border:1px solid var(--background-modifier-border);border-radius:12px;background:var(--background-secondary);}
+.opencloud-sync-panel .ocs-recovery > div {min-width:0;flex:1;}
+.opencloud-sync-panel .ocs-recovery p {margin:6px 0 0;}
+.opencloud-sync-panel .ocs-recovery button {min-height:44px;height:auto;white-space:normal;flex-shrink:0;}
+@media (max-width:600px) {.opencloud-sync-panel .ocs-recovery {align-items:stretch;flex-direction:column;gap:12px;}.opencloud-sync-panel .ocs-recovery button {width:100%;}}

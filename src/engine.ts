@@ -3,7 +3,7 @@ import { CONFLICT_DIR, Rules, safePath } from './rules';
 import { RemoteTree } from './tree';
 import { emptyState, idleProgress } from './types';
 import type { Baseline, BulkResolution, FileSyncStatus, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
-import { hash, parallel, SyncStoppedError } from './util';
+import { bytesEqual, hash, parallel, SyncStoppedError } from './util';
 
 export function targetKey(settings:Settings):string {
   return JSON.stringify([settings.url.replace(/\/+$/,''),settings.spaceId,settings.remotePath.replace(/^\/+|\/+$/g,''),settings.username,settings.rules]);
@@ -73,7 +73,7 @@ export class SyncEngine {
   stop():void {this.disposed=true;this.client.stop();}
   get running():boolean{return this.active!==null;}
   get pending():number{return this.dirty.size;}
-  get pendingFolders():number{return this.settings.syncDeletions?this.folders.size:0;}
+  get pendingFolders():number{return this.settings.syncDeletions||this.state.recovery?this.folders.size:0;}
   get pendingDetails():{path:string;reason:string;attempts:number}[] {
     const result=[];
     for(const path of this.dirty.keys()){result.push({path,...this.retryReasons.get(path)??{reason:'Local changes queued for the next check.',attempts:0}});if(result.length===10)break;}
@@ -82,6 +82,7 @@ export class SyncEngine {
   async flush():Promise<void>{await this.active;}
   async checkpoint():Promise<void>{if(this.dirty.size){if(this.persistQueue)await this.persistQueue(this.state.target,[...this.dirty.keys()]);else await this.save();}}
   private async cycle():Promise<void> {
+    if(this.state.recovery){await this.recoveryCycle();return;}
     this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
     let needsSave=!this.initialized||this.dirty.size>0||this.pendingFolders>0;
     let lastCheckpoint=0;
@@ -161,6 +162,122 @@ export class SyncEngine {
       this.progress.phase=error instanceof SyncStoppedError?'paused':'error';this.progress.error=error instanceof SyncStoppedError?'':error instanceof Error?error.message:'Synchronization failed.';
     } finally {if(needsSave)await this.save();this.emit();}
   }
+  /** Persist the read-only recovery barrier before issuing any NAS requests. */
+  async beginRecovery():Promise<void> {
+    if(this.running)throw new Error('Stop the current sync before starting recovery.');
+    if(this.disposed)throw new SyncStoppedError();
+    this.state.recovery={stage:'discovering',startedAt:Date.now()};
+    this.tree.invalidate();this.dirty.clear();this.localDirty.clear();this.recheck.clear();this.retryReasons.clear();this.folders.clear();
+    this.bulkResolution=undefined;this.initialized=false;
+    await this.save();this.emit();
+  }
+  private async recoveryCycle():Promise<void> {
+    const recovery=this.state.recovery!;
+    this.started=performance.now();this.client.resetMetrics();
+    this.progress={...idleProgress(),phase:'discovering',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
+    try {
+      // Never run capability write probes or ordinary two-way reconciliation
+      // while this persisted barrier is present, including after restarts.
+      let complete=false;let checkpoint=performance.now();
+      do {
+        if(this.disposed)throw new SyncStoppedError();
+        const scan=await this.tree.scan(status=>{
+          this.progress.scanCurrent=status.current;this.progress.foldersScanned=status.scanned;
+          this.progress.foldersPending=status.pending;this.progress.discovered=status.found;this.emit();
+        });
+        complete=scan.complete;
+        if(recovery.stage==='restoring')for(const path of scan.changed)if(this.rules.download(path))this.mark(path,false);
+        if(performance.now()-checkpoint>=5000){await this.save();checkpoint=performance.now();}
+      }while(!complete);
+      this.progress.scanComplete=true;this.progress.foldersPending=0;this.progress.discovered=this.tree.files.size;
+      if(recovery.stage==='discovering') {
+        const paths=new Set([...this.local.list().map(file=>file.path),...this.tree.files.keys(),...Object.keys(this.state.baselines),...Object.keys(this.state.conflicts)]);
+        for(const path of paths)if(this.rules.download(path))this.mark(path,false);
+        for(const path of this.managedFolders)if(!this.rules.skipDirectory(path))this.folders.add(path);
+        recovery.stage='restoring';await this.save();checkpoint=performance.now();
+      }
+      // Vault events can add jobs while a recovery is in progress. Keep their
+      // revisions so a later edit cannot be accidentally acknowledged here.
+      const jobs=[...this.dirty.entries()].filter(([path])=>this.rules.download(path));
+      this.progress.total=jobs.length;let failures=0;let aborted=false;
+      for(let offset=0;offset<jobs.length&&!aborted;offset+=32) {
+        await parallel(jobs.slice(offset,offset+32),this.settings.concurrency,async([path,revision])=>{
+          if(aborted)return;
+          if(this.disposed)throw new SyncStoppedError();
+          this.transferring.add(path);this.fileChanged(path);
+          try {
+            await this.restorePath(path);
+            if(this.dirty.get(path)===revision){this.dirty.delete(path);this.localDirty.delete(path);}
+            this.retryReasons.delete(path);this.progress.done++;
+          } catch(error) {
+            if(this.disposed||error instanceof SyncStoppedError)throw new SyncStoppedError();
+            this.recheck.add(path);this.progress.failed++;
+            const reason=error instanceof Error?error.message:'Recovery failed.';
+            this.progress.error=reason;this.retryReasons.set(path,{reason,attempts:(this.retryReasons.get(path)?.attempts??0)+1});
+            // Rotate failures so an outage cannot starve the rest on retry.
+            const latest=this.dirty.get(path);if(latest!==undefined){this.dirty.delete(path);this.dirty.set(path,latest);}
+            if(!(error instanceof DavError&&[404,409,412].includes(error.status))&&++failures>=Math.max(4,this.settings.concurrency))aborted=true;
+          } finally {this.transferring.delete(path);this.fileChanged(path);this.emit();}
+        });
+        if(performance.now()-checkpoint>=5000){await this.save();checkpoint=performance.now();}
+      }
+      if(this.disposed)throw new SyncStoppedError();
+      const folderError=await this.cleanupFolders(true);
+      if(folderError)this.progress.error=folderError;
+      const waiting=[...this.dirty.keys()].some(path=>this.rules.download(path));
+      if(!waiting&&!this.folders.size) {
+        await this.save();await this.cleanupConflicts();
+        this.state.lastRecovery={completedAt:Date.now()};
+        this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;
+        delete this.state.recovery;
+        try{await this.save();}catch(error){this.state.recovery=recovery;throw error;}
+        // Capability safeguards already validated on this target remain valid.
+        // Requeue only upload-only files; recovered notes need no startup scan.
+        this.initialized=this.state.capabilities;
+        for(const file of this.local.list())if(!this.rules.download(file.path)&&this.rules.upload(file.path,file.embedded)){
+          const base=this.state.baselines[file.path];if(!base||base.mtime!==file.mtime||base.size!==file.size)this.mark(file.path);
+        }
+        this.progress.phase='idle';
+      } else this.progress.phase='retrying';
+      this.progress.current='';
+    } catch(error) {
+      this.progress.phase=error instanceof SyncStoppedError?'paused':'error';
+      this.progress.error=error instanceof SyncStoppedError?'':error instanceof Error?error.message:'Recovery failed.';
+    } finally {await this.save();this.emit();}
+  }
+  private async restorePath(path:string):Promise<void> {
+    let remote=this.tree.files.get(path);
+    if(!remote||this.recheck.has(path)) {
+      const entry=await this.client.stat(path);
+      if(entry?.directory)throw new Error('A remote folder occupies the local file path.');
+      remote=entry??undefined;if(remote)this.tree.record(remote);else this.tree.files.delete(path);
+      this.recheck.delete(path);
+    }
+    const local=await this.local.stat(path);const before=local?await this.local.read(path):null;
+    this.progress.phase='downloading';this.progress.current=path;this.emit();
+    const content=remote?await this.client.download(path,remote.etag):null;
+    if(this.disposed)throw new SyncStoppedError();
+    if(content&&remote) {
+      // Even equal bytes need a recheck: the editor may have changed during GET.
+      const current=await this.local.stat(path);const bytes=current?await this.local.read(path):null;
+      if((before===null)!==(bytes===null)||(before&&bytes&&!bytesEqual(before,bytes)))throw new Error('The local file changed during recovery; retrying.');
+      if(!before||!bytesEqual(before,content))await this.local.write(path,content,before,false);
+      const digest=await hash(content);
+      if(await hash(await this.local.read(path))!==digest)throw new Error('The local file changed after recovery; retrying.');
+      const conflict=this.state.conflicts[path];
+      await this.baseline(path,digest,remote.etag);
+      if(conflict?.copyPath)(this.state.resolvedCopies??=[]).push(conflict.copyPath);
+      this.progress.downloads++;
+    } else {
+      if(before)await this.local.remove(path,before);
+      delete this.state.baselines[path];
+      const conflict=this.state.conflicts[path];
+      if(conflict?.copyPath)(this.state.resolvedCopies??=[]).push(conflict.copyPath);
+      delete this.state.conflicts[path];
+      this.rememberParents(path);
+      let parent=path;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));if(!this.rules.skipDirectory(parent))this.folders.add(parent);}
+    }
+  }
   private async save():Promise<void>{this.state.pendingPaths=[...this.dirty.keys()];this.state.pendingFolders=[...this.folders];this.state.managedFolders=[...this.managedFolders];await this.persist(this.state);}
   private rememberParents(path:string):void {
     while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));if(this.managedFolders.has(path))break;if(!this.rules.skipDirectory(path))this.managedFolders.add(path);}
@@ -172,8 +289,8 @@ export class SyncEngine {
     this.rememberParents(path);
     while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));this.queueFolder(path);}
   }
-  private async cleanupFolders():Promise<string> {
-    if(!this.settings.syncDeletions||!this.local.removeEmptyFolder)return '';
+  private async cleanupFolders(recovery=false):Promise<string> {
+    if((!this.settings.syncDeletions&&!recovery)||!this.local.removeEmptyFolder)return '';
     let failure='';let errors=0;
     // Deepest first; never walk the vault or re-probe unchanged directories.
     for(const path of [...this.folders].sort((a,b)=>b.split('/').length-a.split('/').length)) {
@@ -322,11 +439,13 @@ export class SyncEngine {
     this.state.conflicts[path]={path,localHash,remoteEtag:etag,copyPath,at:Date.now()};this.fileChanged(path);this.emit();
   }
   async resolve(path:string,choice:'local'|'remote'):Promise<void> {
+    if(this.state.recovery)throw new Error('Finish the local reset from NAS before resolving conflicts.');
     if(this.running)throw new Error('Wait for the current sync to finish.');
     this.active=this.resolveInternal(path,choice).finally(()=>{this.active=null;this.emit();});
     return this.active;
   }
-  async resolveAll(choice:'local'|'remote'):Promise<BulkResolution> {
+  async resolveAll(choice:'local'|'remote'|'refresh'):Promise<BulkResolution> {
+    if(this.state.recovery)throw new Error('Finish the local reset from NAS before resolving conflicts.');
     if(this.running)throw new Error('Wait for the current sync to finish.');
     if(this.disposed)throw new SyncStoppedError();
     const paths=Object.keys(this.state.conflicts);
@@ -348,7 +467,11 @@ export class SyncEngine {
         if(typeof navigator!=='undefined'&&navigator.onLine===false){aborted=true;batch.errors.push({path:'',message:'Offline. Unprocessed conflicts remain available.'});break;}
         await parallel(paths.slice(offset,offset+32),this.settings.concurrency,async path=>{
           if(this.disposed||aborted)return;
-          try {await this.resolveInternal(path,batch.choice,false);batch.resolved++;failures=0;}
+          try {
+            if(batch.choice==='refresh')await this.refreshConflictInternal(path,false);
+            else await this.resolveInternal(path,batch.choice,false);
+            batch.resolved++;failures=0;
+          }
           catch(error) {
             if(this.disposed||error instanceof SyncStoppedError)return;
             batch.failed++;if(batch.errors.length<10)batch.errors.push({path,message:error instanceof Error?error.message:'Conflict resolution failed.'});
@@ -371,10 +494,14 @@ export class SyncEngine {
   private async resolveInternal(path:string,choice:'local'|'remote',persist=true):Promise<void> {
     const conflict=this.state.conflicts[path];if(!conflict)throw new ConflictResolutionError('Conflict no longer exists.');
     const remote=await this.client.stat(path);
-    if(!remote||remote.etag!==conflict.remoteEtag)throw new ConflictResolutionError('The remote file changed again. Refresh the conflict before resolving.');
+    if(!remote)throw new ConflictResolutionError('The remote file is unavailable. Refresh the conflict after checking the NAS.');
     const local=await this.local.stat(path);
     const localHash=local?await hash(await this.local.read(path)):'';
-    if(localHash!==conflict.localHash)throw new ConflictResolutionError('The local file changed again. Refresh the conflict before resolving.');
+    if(remote.etag!==conflict.remoteEtag||localHash!==conflict.localHash) {
+      await this.refreshConflictInternal(path,persist);
+      if(!this.state.conflicts[path])return;
+      throw new ConflictResolutionError('The conflict has been updated to the latest versions. Choose again to apply them.');
+    }
     if(choice==='local') {
       if(!local||!this.rules.upload(path,this.local.embedded(path)))throw new ConflictResolutionError('This file cannot be uploaded under the current rules.');
       await this.push(path,localHash,remote.etag);
@@ -393,14 +520,43 @@ export class SyncEngine {
     this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();
   }
   async refreshConflict(path:string):Promise<void> {
+    if(this.state.recovery)throw new Error('Finish the local reset from NAS before resolving conflicts.');
     if(this.running)throw new Error('Wait for the current sync to finish.');
-    const previous=this.state.conflicts[path];
-    delete this.state.conflicts[path];this.mark(path);this.tree.invalidate();await this.sync();
-    if((this.progress.phase==='error'||this.dirty.has(path))&&previous&&!this.state.conflicts[path]) {
-      this.state.conflicts[path]=previous;this.fileChanged(path);await this.save();this.emit();
-    } else if(this.progress.phase!=='error') {
-      if(previous?.copyPath)(this.state.resolvedCopies??=[]).push(previous.copyPath);
-      await this.save();await this.cleanupConflicts();await this.save();
+    if(this.disposed)throw new SyncStoppedError();
+    this.started=performance.now();this.client.resetMetrics();
+    this.progress={...idleProgress(),phase:'checking',current:path,total:1,lastSuccess:this.state.lastSuccess};
+    this.active=this.refreshConflictInternal(path).then(()=>{this.progress.done=1;}).catch(error=>{
+      this.progress.phase=this.disposed?'paused':'error';this.progress.error=this.disposed?'':error instanceof Error?error.message:'Could not refresh conflict.';throw error;
+    }).finally(()=>{this.active=null;this.emit();});
+    this.emit();await this.active;
+  }
+  private async refreshConflictInternal(path:string,persist=true):Promise<void> {
+    const previous=this.state.conflicts[path];if(!previous)throw new ConflictResolutionError('Conflict no longer exists.');
+    // Refresh only this path. Re-running ordinary reconciliation could restore
+    // the stale conflict and relist tens of thousands of unrelated notes.
+    for(let attempt=0;attempt<3;attempt++) {
+      if(this.disposed)throw new SyncStoppedError();
+      try {
+        const remote=await this.client.stat(path);
+        if(!remote||remote.directory)throw new ConflictResolutionError('The remote file is unavailable. Check its location on the NAS.');
+        const content=this.rules.download(path)?await this.client.download(path,remote.etag):undefined;
+        const local=await this.local.stat(path);const localHash=local?await hash(await this.local.read(path)):'';
+        if(this.disposed)throw new SyncStoppedError();
+        this.tree.record(remote);this.recheck.delete(path);
+        let copyPath=previous.copyPath;
+        if(content&&await hash(content)===localHash)await this.baseline(path,localHash,remote.etag);
+        else {
+          if(content&&(!copyPath||!await this.local.stat(copyPath)||!bytesEqual(await this.local.read(copyPath),content))) {
+            copyPath=CONFLICT_DIR+'/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'/'+path.split('/').pop()!;
+            await this.local.write(copyPath,content,null);
+          }
+          this.state.conflicts[path]={path,localHash,remoteEtag:remote.etag,copyPath,at:Date.now()};
+        }
+        if(previous.copyPath&&(!this.state.conflicts[path]||previous.copyPath!==copyPath))(this.state.resolvedCopies??=[]).push(previous.copyPath);
+        this.fileChanged(path);
+        if(persist){await this.save();await this.cleanupConflicts();await this.save();}
+        this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();return;
+      }catch(error){if(!(error instanceof DavError&&error.status===412)||attempt===2)throw error;}
     }
   }
 }

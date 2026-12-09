@@ -37,7 +37,11 @@ test('changed local and remote versions stay unresolved without blocking other c
   const result=await engine.resolveAll('remote');assert.equal(result.resolved,6);assert.equal(result.failed,2);assert.equal(result.processed,8);
   assert.equal(local.text('folder/note-0.md'),'new local edit');assert.equal(local.text('folder/note-1.md'),'local 1');
   assert.deepEqual(Object.keys(engine.state.conflicts).sort(),['folder/note-0.md','folder/note-1.md']);
-  for(const path of copies)assert.equal(local.files.has(path),true);assert.ok(result.errors.every(e=>/changed again/.test(e.message)));
+  assert.equal(local.files.has(copies[0]!),true);assert.equal(local.files.has(copies[1]!),false);
+  assert.equal(local.text(engine.state.conflicts['folder/note-1.md']!.copyPath),'new remote edit');
+  assert.ok(result.errors.every(e=>/updated to the latest/.test(e.message)));
+  const retry=await engine.resolveAll('remote');assert.equal(retry.resolved,2);assert.equal(retry.failed,0);
+  assert.equal(local.text('folder/note-0.md'),'remote 0');assert.equal(local.text('folder/note-1.md'),'new remote edit');
 });
 test('bulk remote choice respects upload-only image rules and never downloads its bytes',async()=>{
   const {engine,remote,local}=await fixture(2);local.set('photo.png','local image',true);remote.set('photo.png','remote image');engine.mark('photo.png');await engine.sync();remote.reset();
@@ -96,4 +100,47 @@ test('sync and single resolution notify the dashboard again after releasing thei
   engine=new SyncEngine(settings(),'fake',local,remote.transport,undefined,async()=>{},()=>{busy.push(engine.running);});
   local.set('a.md','local');remote.set('a.md','remote');await engine.sync();assert.equal(busy[busy.length-1],false);
   busy=[];await engine.resolve('a.md','remote');assert.equal(busy[busy.length-1],false);
+});
+
+
+test('600 stale conflicts update their versions in one bounded batch and resolve on the next choice without manual per-file refresh',async()=>{
+  const {engine,remote,local}=await fixture(600);
+  for(let i=0;i<600;i++)remote.set(`folder/note-${i}.md`,`latest remote ${i}`);
+  const first=await engine.resolveAll('remote');assert.equal(first.resolved,0);assert.equal(first.failed,600);
+  assert.equal(first.errors.length,10);assert.equal(Object.keys(engine.state.conflicts).length,600);
+  assert.equal(remote.calls.filter(c=>c.method==='PROPFIND'&&c.depth==='1').length,0);
+  const retry=await engine.resolveAll('remote');assert.equal(retry.resolved,600);assert.equal(retry.failed,0);
+  for(let i=0;i<600;i++)assert.equal(local.text(`folder/note-${i}.md`),`latest remote ${i}`);
+});
+
+test('refresh targets one conflicted file without invalidating or relisting the tree',async()=>{
+  const {engine,remote,local}=await fixture(5);const before=structuredClone(engine.state.directories);
+  remote.set('folder/note-0.md','latest NAS');local.set('folder/note-0.md','latest local');
+  await engine.refreshConflict('folder/note-0.md');
+  assert.equal(engine.state.conflicts['folder/note-0.md']!.remoteEtag,remote.tags.get('folder/note-0.md'));
+  assert.equal(local.text(engine.state.conflicts['folder/note-0.md']!.copyPath),'latest NAS');
+  assert.deepEqual(engine.state.directories,before);assert.ok(remote.calls.every(c=>c.path==='folder/note-0.md'));
+  await engine.resolve('folder/note-0.md','remote');assert.equal(local.text('folder/note-0.md'),'latest NAS');
+});
+
+test('refresh all is read-only on NAS, updates 600 snapshots and keeps failed conflicts available',async()=>{
+  const {engine,remote,local,writes}=await fixture(600);
+  for(let i=0;i<600;i++)remote.set(`folder/note-${i}.md`,`fresh ${i}`);
+  remote.failPath='folder/note-1.md';const result=await engine.resolveAll('refresh');
+  assert.equal(result.resolved,599);assert.equal(result.failed,1);assert.equal(Object.keys(engine.state.conflicts).length,600);
+  assert.equal(local.text('folder/note-0.md'),'local 0');assert.equal(local.text(engine.state.conflicts['folder/note-0.md']!.copyPath),'fresh 0');
+  assert.equal(local.text(engine.state.conflicts['folder/note-1.md']!.copyPath),'remote 1');
+  assert.ok(writes.length<=Math.ceil(600/32)+2);assert.ok(remote.calls.every(c=>['PROPFIND','GET'].includes(c.method)));
+  remote.failPath=null;await engine.refreshConflict('folder/note-1.md');
+  const retry=await engine.resolveAll('remote');assert.equal(retry.resolved,600);assert.equal(retry.failed,0);
+});
+
+test('refresh bounds repeated ETag changes and preserves the original conflict on an unstable remote',async()=>{
+  const {engine,remote,local}=await fixture(1);const before=structuredClone(engine.state.conflicts['folder/note-0.md']);
+  let gets=0;const download=engine.client.download.bind(engine.client);
+  engine.client.download=async(...args)=>{gets++;remote.set(args[0],`changing ${gets}`);return download(...args);};
+  await assert.rejects(engine.refreshConflict('folder/note-0.md'),/412/);assert.equal(gets,3);
+  assert.deepEqual(engine.state.conflicts['folder/note-0.md'],before);assert.equal(local.text('folder/note-0.md'),'local 0');
+  engine.client.download=download;await engine.refreshConflict('folder/note-0.md');
+  await engine.resolve('folder/note-0.md','remote');assert.equal(local.text('folder/note-0.md'),'changing 3');
 });

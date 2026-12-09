@@ -65,6 +65,23 @@ The first sync discovers matching remote files and reconciles existing local
 files. If both sides have different content without a common baseline, neither
 version is silently overwritten: a conflict is shown instead.
 
+## Reset local from NAS
+
+Use **Reset local from NAS** in the dashboard or settings when you want to discard
+local changes and rebuild synchronization from the NAS. The confirmation explains
+that this **permanently replaces local files and deletes local-only files, without
+backups or local trash**. It applies to **Both ways** and **Download only** rules;
+excluded files, upload-only images and Obsidian settings remain in place.
+The recovery itself sends only metadata requests and downloads to the NAS.
+
+The button stops current work, clears the discovery cache and rebuilds it. No
+local files are replaced or removed until remote discovery completes; an omitted
+note is probed individually before treating it as absent. Recovery progress and
+pending errors appear in the dashboard. Pause, offline periods and plugin restarts
+retain recovery mode, including a separate marker if the large cache is corrupted.
+Normal two-way sync resumes after recovery finishes. This explicit reset applies
+local removals even if ordinary deletion propagation is off.
+
 ## File explorer status
 
 Small icons beside each file show its OpenCloud state:
@@ -129,7 +146,7 @@ local** (this device). One click applies that choice to all current conflicts,
 including rows not currently shown. The panel displays progress, resolved/failed
 counts and remaining errors. Files that changed since their recorded conflict,
 files blocked by a rule and failed requests remain unresolved for review. Use
-**Refresh** for a changed conflict before choosing again. Pause retains completed
+**Refresh** for one conflict or **Refresh all conflicts** for the whole list, then choose again. Refresh reads only those paths and does not rescan the vault. A stale resolution automatically updates its conflict snapshot and leaves it ready for the next choice. Pause retains completed
 resolutions and unresolved conflicts. Transfers respect the configured concurrency;
 state is checkpointed per 32 files and auxiliary copies are cleaned only after
 successful resolutions are persisted. Long lists initially show 50 rows, with

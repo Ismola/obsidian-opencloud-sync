@@ -3,6 +3,7 @@ import type OpenCloudSync from './main';
 import { DEFAULTS } from './types';
 import type { Mode, Settings } from './types';
 import { Rules } from './rules';
+import { RecoveryModal } from './recovery-modal';
 
 export class SyncSettingsTab extends PluginSettingTab {
   private draft:Settings;
@@ -18,6 +19,7 @@ export class SyncSettingsTab extends PluginSettingTab {
     new SecretComponent(this.app,secret.controlEl).setValue(draft.secretName).onChange(v=>draft.secretName=v??'');
     new Setting(root).setName('Remote folder').setDesc('An existing folder inside your Space. Its contents are filtered by the rules below.').addText(c=>c.setValue(draft.remotePath).onChange(v=>draft.remotePath=v.trim()));
     new Setting(root).setName('Transfer progress').setDesc('Open the visual dashboard to see uploads, downloads, errors and conflicts.').addButton(c=>c.setButtonText('Open dashboard').onClick(()=>void this.plugin.openStatus()));
+    new Setting(root).setName('Recover a stuck sync').setDesc('Replace local files from the NAS using the saved rules. Permanently removes local-only notes. No backup or local trash.').addButton(c=>c.setButtonText('Reset local from NAS').onClick(()=>new RecoveryModal(this.app,this.plugin).open()));
     new Setting(root).setName('File explorer status icons').setDesc('Show a small icon beside each file: synchronized, synchronizing, not synchronized, conflicting or excluded.').addToggle(c=>c.setValue(draft.showFileStatus).onChange(v=>draft.showFileStatus=v));
     new Setting(root).setName('Sync failure notifications').setDesc('Show a brief notice outside the dashboard for sync errors or files stuck retrying for over a minute. Includes an Open dashboard button. Repeated failures remind at most every five minutes.').addToggle(c=>c.setValue(draft.notifySyncFailures).onChange(v=>draft.notifySyncFailures=v));
     new Setting(root).setName('File rules').setHeading();

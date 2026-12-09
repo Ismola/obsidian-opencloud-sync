@@ -33,6 +33,8 @@ export interface State {
   pendingPaths?:string[];
   pendingFolders?:string[];
   managedFolders?:string[];
+  recovery?:{stage:'discovering'|'restoring';startedAt:number};
+  lastRecovery?:{completedAt:number};
 }
 export function emptyState(target: string): State {
   return {version: 1, target, baselines: {}, directories: {}, conflicts: {}, capabilities: false, lastSuccess: 0,conflictCleanupVersion:1,resolvedCopies:[]};
@@ -40,8 +42,8 @@ export function emptyState(target: string): State {
 export interface LocalVault {
   readonly excludedPrefixes?: string[];
   list(): LocalEntry[]; stat(path: string): Promise<LocalEntry | null>;
-  read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null): Promise<void>;
-  trash(path: string): Promise<void>; embedded(path: string): boolean;
+  read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null, preserveBinary?:boolean): Promise<void>;
+  trash(path: string): Promise<void>; remove(path:string,expected:Uint8Array):Promise<void>; embedded(path: string): boolean;
   removeEmptyFolder?(path:string):Promise<boolean>;
   cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
 }
@@ -49,7 +51,7 @@ export interface TransferResponse { status: number; headers: Record<string, stri
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
 export type Transport = (request: TransferRequest) => Promise<TransferResponse>;
 export interface BulkResolution {
-  choice:'local'|'remote';total:number;processed:number;resolved:number;failed:number;active:boolean;
+  choice:'local'|'remote'|'refresh';total:number;processed:number;resolved:number;failed:number;active:boolean;
   errors:{path:string;message:string}[];
 }
 export interface Progress {

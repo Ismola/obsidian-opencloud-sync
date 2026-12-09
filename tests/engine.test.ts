@@ -127,7 +127,7 @@ test('simultaneous edits preserve local and remote versions and block overwrites
 });
 test('conflict resolver refuses to overwrite a newer local edit',async()=>{
   const {engine,local,remote}=fixture();local.set('note.md','local');remote.set('note.md','remote');await success(engine);local.set('note.md','newest');
-  await assert.rejects(engine.resolve('note.md','remote'),/changed again/);assert.equal(local.text('note.md'),'newest');
+  await assert.rejects(engine.resolve('note.md','remote'),/updated to the latest/);assert.equal(local.text('note.md'),'newest');
 });
 test('conflict resolver supports keeping the remote version',async()=>{
   const {engine,local,remote}=fixture();local.set('a.txt','local');remote.set('a.txt','remote');await success(engine);await engine.resolve('a.txt','remote');assert.equal(local.text('a.txt'),'remote');
@@ -313,7 +313,7 @@ test('resolving one conflict cleans its copy and retains other unresolved copies
 test('a refused resolution retains its auxiliary copy',async()=>{
   const {engine,remote,local}=fixture();remote.set('a.md','remote');local.set('a.md','local');await success(engine);
   const copy=engine.state.conflicts['a.md']!.copyPath;local.set('a.md','new local edit');
-  await assert.rejects(engine.resolve('a.md','local'),/changed again/);assert.equal(local.text(copy),'remote');
+  await assert.rejects(engine.resolve('a.md','local'),/updated to the latest/);assert.equal(local.text(copy),'remote');
 });
 test('startup cleans old resolved copies while preserving manual files and binary backups',async()=>{
   const legacy=emptyState(targetKey(settings()));delete legacy.conflictCleanupVersion;
@@ -326,7 +326,7 @@ test('startup cleans old resolved copies while preserving manual files and binar
 });
 test('a failed conflict refresh retains the previous conflict and copy',async()=>{
   const {engine,remote,local}=fixture();remote.set('a.md','remote');local.set('a.md','local');await success(engine);
-  const previous=structuredClone(engine.state.conflicts['a.md']!);remote.failPath='';await engine.refreshConflict('a.md');
+  const previous=structuredClone(engine.state.conflicts['a.md']!);remote.failPath='a.md';await assert.rejects(engine.refreshConflict('a.md'),/403/);
   assert.equal(engine.progress.phase,'error');assert.deepEqual(engine.state.conflicts['a.md'],previous);assert.equal(local.text(previous.copyPath),'remote');
 });
 

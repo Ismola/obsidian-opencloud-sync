@@ -121,5 +121,24 @@ for(const c of clients) {
   assert.equal(c.local.text(offlineNew),'Offline note in moved ancestor');
   for(const old of offlineMoved){assert.equal(c.local.files.has(old),false);assert.ok(c.local.files.has(offlineMovedTo+old.slice(parent.length)));}
 }
+// Reset two large clients while the remaining clients keep polling normally.
+// NAS authority must discard stale/offline/local-only edits without uploads.
+const resetting=clients.slice(0,2);
+for(let n=0;n<resetting.length;n++) {
+  const c=resetting[n]!;c.engine.stop();await c.engine.flush();c.engine=createEngine(c,structuredClone(c.saved));
+  for(let i=0;i<paths.length;i+=23)if(c.local.files.has(paths[i]!)){c.local.set(paths[i]!,`discard stale client ${n}`);c.engine.mark(paths[i]!);}
+  for(let i=0;i<100;i++)c.local.set(`99 Recuperación/Cliente ${n}/Nivel 1/Nivel 2/local-${i}.md`,'discard local-only');
+  await c.engine.beginRecovery();
+}
+await round('reset_two_large_clients_from_nas_while_others_poll');
+assert.ok(remote.calls.every(call=>['PROPFIND','GET'].includes(call.method)),'Recovery may not mutate the NAS.');
+for(const c of resetting) {
+  assert.equal(c.engine.state.recovery,undefined);
+  assert.equal([...c.local.files.keys()].some(path=>path.startsWith('99 Recuperación/')),false);
+  for(const [path,data]of remote.files)if(c.engine.rules.download(path))assert.equal(c.local.text(path),decode(data));
+}
+assert.equal(clients[0]!.local.text(branch+'/recuerdo.png'),'local attachment');
+await round('warm_idle_after_reset');
+for(const c of clients){assert.equal(c.calls,1);assert.equal(c.local.reads,0);}
 const report={version:JSON.parse(await (await import('node:fs/promises')).readFile('manifest.json','utf8')).version,platform:'Node, deterministic indexed WebDAV transport; independent engine caches and in-memory vaults',notes:count,ignoredFiles:20000,clients:clientCount,shape,branchMoveNotes:moved.length,offlineBranchMoveNotes:offlineMoved.length,measurements,peakRssMiB:Math.round(process.memoryUsage().rss/1024/1024),passed:true,limitations:['Synthetic HTTP transport, not NAS capacity or latency.','Wikilinks, frontmatter and embeds are fixture content; actual Obsidian link resolution is covered by separate UI tests.','UI/mobile hardware and scheduling are tested separately.']};
 await mkdir('artifacts',{recursive:true});await writeFile(output,JSON.stringify(report,null,2)+'\n');console.log('PASS: scale, concurrent clients, offline recovery and collision preservation.');

@@ -1,6 +1,7 @@
 import { ItemView, WorkspaceLeaf, Notice, Setting, setIcon } from 'obsidian';
 import type OpenCloudSync from './main';
 import { ScreenAwake } from './awake';
+import { RecoveryModal } from './recovery-modal';
 export const VIEW_TYPE='opencloud-sync-status';
 export class SyncStatusView extends ItemView {
   private awake:ScreenAwake|undefined;
@@ -34,10 +35,10 @@ export class SyncStatusView extends ItemView {
     const retry=this.contentEl.querySelector<HTMLButtonElement>('.ocs-awake-retry');
     if(retry)retry.hidden=!this.plugin.settings.keepScreenAwake||!['unavailable','released'].includes(status);
   }
-  private async resolveAll(choice:'local'|'remote'):Promise<void> {
+  private async resolveAll(choice:'local'|'remote'|'refresh'):Promise<void> {
     try {
       const result=await this.plugin.engine?.resolveAll(choice);if(!result)return;
-      new Notice(`${result.resolved} conflicts resolved using ${choice==='remote'?'OpenCloud':'this device'}. ${result.total-result.resolved} remain from this batch.`);
+      new Notice(choice==='refresh'?`${result.resolved} conflicts refreshed. Choose which versions to use.`:`${result.resolved} conflicts resolved using ${choice==='remote'?'OpenCloud':'this device'}. ${result.total-result.resolved} remain from this batch.`);
     } catch(error){new Notice(error instanceof Error?error.message:'Could not resolve conflicts.');}
     finally {this.render();}
   }
@@ -54,7 +55,9 @@ export class SyncStatusView extends ItemView {
     const summary=root.createDiv({cls:'ocs-sync-card'});
     const state=summary.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':p.phase==='retrying'?'clock-3':'refresh-cw');
     const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Waiting to retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
-    state.createEl('strong',{text:this.plugin.engine?.bulkResolution?.active?'Resolving conflicts':labels[p.phase]});
+    const recovering=!!this.plugin.engine?.state.recovery;
+    state.createEl('strong',{text:recovering?'Restoring local from NAS':this.plugin.engine?.bulkResolution?.active?'Resolving conflicts':labels[p.phase]});
+    if(recovering)summary.createEl('p',{text:'NAS versions replace local files. Recovery resumes automatically after interruptions.',cls:'ocs-muted'});
     if(p.current)summary.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)summary.createEl('p',{text:p.error,cls:'ocs-error'});
     if(p.phase==='retrying') {
@@ -70,7 +73,7 @@ export class SyncStatusView extends ItemView {
       if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');
       summary.createEl('p',{text:`${p.foldersScanned} folders checked · ${p.foldersPending} waiting · ${p.discovered} matching files found`,cls:'ocs-muted'});
       if(p.scanCurrent)summary.createEl('p',{text:'Scanning: '+p.scanCurrent,cls:'ocs-current'});
-      summary.createEl('p',{text:'Files transfer during discovery. Pause saves progress.',cls:'ocs-muted'});
+      summary.createEl('p',{text:recovering?'Checking the complete NAS tree before replacing local files. Pause saves progress.':'Files transfer during discovery. Pause saves progress.',cls:'ocs-muted'});
     }
     summary.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files…',cls:'ocs-muted ocs-transfer-count'});
     const metrics=root.createDiv({cls:'ocs-metrics'});
@@ -82,6 +85,12 @@ export class SyncStatusView extends ItemView {
     const wakeSetting=new Setting(awake).setName('Keep screen awake').addToggle(c=>{c.toggleEl.setAttribute('aria-label','Keep screen awake in this tab');c.setValue(this.plugin.settings.keepScreenAwake).onChange(enabled=>void this.plugin.setKeepScreenAwake(enabled).catch(()=>new Notice('Could not save the screen awake setting.')));});
     wakeSetting.descEl.createSpan({cls:'ocs-awake-status'});
     const retry=wakeSetting.descEl.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
+    const recovery=root.createDiv({cls:'ocs-recovery'});
+    const recoveryText=recovery.createDiv();recoveryText.createEl('strong',{text:'Recover a stuck sync'});
+    recoveryText.createEl('p',{text:'Replace local files from the NAS. Local-only notes are deleted permanently. No backup.',cls:'ocs-muted'});
+    if(this.plugin.engine?.state.lastRecovery&&!recovering)recoveryText.createEl('p',{text:'Last reset: '+new Date(this.plugin.engine.state.lastRecovery.completedAt).toLocaleString(),cls:'ocs-muted'});
+    const reset=recovery.createEl('button',{text:'Reset local from NAS',attr:{'data-reset-local':'true'}});reset.disabled=this.plugin.resetting;
+    reset.onclick=()=>new RecoveryModal(this.app,this.plugin).open();
     root.createEl('h3',{text:'File directions'});
     const rules=root.createDiv({cls:'ocs-policy'});
     const directions={both:'↔ Both ways',upload:'↑ Upload only',download:'↓ Download only',ignore:'Excluded'};
@@ -95,15 +104,15 @@ export class SyncStatusView extends ItemView {
       if(conflicts.length) {
         root.createEl('p',{text:'Remote = OpenCloud (NAS). Local = this device. Apply one choice to all current conflicts; files that changed again stay available for review.',cls:'ocs-muted'});
         const actions=root.createDiv({cls:'ocs-conflict-actions'});
-        for(const [label,choice]of [['Use all remote','remote'],['Use all local','local']] as const) {
-          const button=actions.createEl('button',{text:label,attr:{'data-conflict-choice':choice}});button.disabled=!!this.plugin.engine?.running;
+        for(const [label,choice]of [['Use all remote','remote'],['Use all local','local'],['Refresh all conflicts','refresh']] as const) {
+          const button=actions.createEl('button',{text:label,attr:{'data-conflict-choice':choice}});button.disabled=recovering||!!this.plugin.engine?.running;
           button.onclick=()=>void this.resolveAll(choice);
         }
       }
       if(batch) {
         const status=root.createDiv({cls:'ocs-bulk-status',attr:{'aria-live':'polite'}});
-        status.createEl('strong',{text:`${batch.active?'Resolving':'Finished'} · ${batch.choice==='remote'?'Use all remote':'Use all local'}`});
-        status.createEl('p',{text:`${batch.resolved} resolved · ${batch.failed} failed · ${batch.total-batch.processed} ${batch.active?'waiting':'not processed'}`,cls:'ocs-muted'});
+        status.createEl('strong',{text:`${batch.active?'Processing':'Finished'} · ${batch.choice==='refresh'?'Refresh all conflicts':batch.choice==='remote'?'Use all remote':'Use all local'}`});
+        status.createEl('p',{text:`${batch.resolved} ${batch.choice==='refresh'?'refreshed':'resolved'} · ${batch.failed} failed · ${batch.total-batch.processed} ${batch.active?'waiting':'not processed'}`,cls:'ocs-muted'});
         const meter=status.createEl('progress',{cls:'ocs-progress'});meter.max=Math.max(1,batch.total);meter.value=batch.processed;
         for(const error of batch.errors)status.createEl('p',{text:(error.path?error.path+': ':'')+error.message,cls:'ocs-bulk-error ocs-muted'});
         if(!batch.active)status.createEl('button',{text:'Dismiss summary'}).onclick=()=>{if(this.plugin.engine)this.plugin.engine.bulkResolution=undefined;this.render();};
@@ -114,10 +123,10 @@ export class SyncStatusView extends ItemView {
         row.createEl('p',{text:'Both versions are preserved. Choose which version should become the shared note.',cls:'ocs-muted'});
         if(conflict.copyPath)row.createEl('button',{text:'View remote copy'}).onclick=()=>void this.app.workspace.openLinkText(conflict.copyPath,'',false);
         for(const [label,choice]of [['Use local','local'],['Use remote','remote']] as const) {
-          const button=row.createEl('button',{text:label});button.disabled=!!this.plugin.engine?.running||(choice==='remote'&&!this.plugin.engine?.rules.download(conflict.path));
+          const button=row.createEl('button',{text:label});button.disabled=recovering||!!this.plugin.engine?.running||(choice==='remote'&&!this.plugin.engine?.rules.download(conflict.path));
           button.onclick=()=>void this.plugin.engine?.resolve(conflict.path,choice).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
         }
-        const refresh=row.createEl('button',{text:'Refresh'});refresh.disabled=!!this.plugin.engine?.running;
+        const refresh=row.createEl('button',{text:'Refresh'});refresh.disabled=recovering||!!this.plugin.engine?.running;
         refresh.onclick=()=>void this.plugin.engine?.refreshConflict(conflict.path).then(()=>this.render()).catch(error=>new Notice((error as Error).message));
       }
       if(conflicts.length>this.visibleConflicts)root.createEl('button',{text:'Show more conflicts'}).onclick=()=>{this.visibleConflicts+=50;this.render();};

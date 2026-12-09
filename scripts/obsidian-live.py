@@ -155,7 +155,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    report_name='obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
     (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])}, indent=2)+'\n')
 
 
@@ -336,6 +336,35 @@ else:
         assert not (VAULT/'OpenCloud sync conflicts').exists()
         assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==0
         record('bulk_local_retry_resolves_remaining_conflict_and_removes_empty_conflict_folder',passed=True)
+
+        seed_conflicts('bulk-stale',12)
+        for i in range(12):assert remote('PUT','bulk-stale/note-'+str(i)+'.md',('LATEST '+str(i)+'\n').encode()).status_code in (201,204)
+        click_bulk('remote')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['failed']==12 and result['resolved']==0,result
+        assert all((VAULT/'bulk-stale'/('note-'+str(i)+'.md')).read_bytes()==('LOCAL '+str(i)+'\n').encode() for i in range(12))
+        click_bulk('remote')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['resolved']==12 and result['failed']==0,result
+        assert all((VAULT/'bulk-stale'/('note-'+str(i)+'.md')).read_bytes()==('LATEST '+str(i)+'\n').encode() for i in range(12))
+        record('stale_remote_conflicts_refresh_automatically_then_resolve_on_next_bulk_choice',passed=True,conflicts=12)
+        seed_conflicts('bulk-refresh',12)
+        for i in range(12):assert remote('PUT','bulk-refresh/note-'+str(i)+'.md',('REFRESHED '+str(i)+'\n').encode()).status_code in (201,204)
+        evaluate('''(()=>{window.__refreshCalls=[];const c=app.plugins.plugins['opencloud-sync'].engine.client,original=c.request.bind(c);c.request=(method,path,...rest)=>{if(app.plugins.plugins['opencloud-sync'].engine.bulkResolution?.active&&app.plugins.plugins['opencloud-sync'].engine.bulkResolution.choice==='refresh')window.__refreshCalls.push({method,path,depth:rest[0]?.Depth});return original(method,path,...rest);};return true;})()''')
+        click_bulk('refresh')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['resolved']==12 and result['failed']==0 and result['choice']=='refresh',result
+        refresh_calls=evaluate('window.__refreshCalls')
+        assert len(refresh_calls)==24 and all(c.get('depth')!='1' and c['method'] in ['GET','PROPFIND'] for c in refresh_calls),refresh_calls
+        assert all((VAULT/'bulk-refresh'/('note-'+str(i)+'.md')).read_bytes()==('LOCAL '+str(i)+'\n').encode() for i in range(12))
+        click_bulk('remote')
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution?.active===false'),seconds=180)
+        result=evaluate('app.plugins.plugins["opencloud-sync"].engine.bulkResolution')
+        assert result['resolved']==12 and result['failed']==0,result
+        record('refresh_all_button_updates_conflicts_without_full_tree_discovery_then_resolves',passed=True,conflicts=12)
 
     if os.environ.get('OCS_NOTICE_FIXTURE'):
         def inject_notice_error(path,status):
@@ -666,6 +695,70 @@ if os.environ.get('OCS_AWAKE_FIXTURE'):
     record('screen_awake_released_on_plugin_unload_and_preference_survives_reload',passed=True)
     # Release the controlled lock and restore the genuine browser API/state.
     evaluate('''(async()=>{for(const leaf of app.workspace.getLeavesOfType('opencloud-sync-status'))leaf.detach();if(window.__originalWakeLock)Object.defineProperty(navigator,'wakeLock',window.__originalWakeLock);else delete navigator.wakeLock;if(window.__originalFocus)Object.defineProperty(document,'hasFocus',window.__originalFocus);else delete document.hasFocus;await app.plugins.plugins['opencloud-sync'].openStatus();return true;})()''')
+
+if os.environ.get('OCS_RESET_LOCAL_FIXTURE'):
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];window.__resetProto=Object.getPrototypeOf(p.engine.client);await p.configure({...p.settings,enabled:false});return true;})()')
+    for path in ['Reset fixture','Reset fixture/Local only','Reset fixture/Local only/Deep']:
+        evaluate('(async()=>{await app.vault.createFolder('+json.dumps(path)+');return true;})()')
+    evaluate('(async()=>{await app.vault.create("Reset fixture/note.md","LOCAL DIFFERENT");await app.vault.create("Reset fixture/Local only/Deep/discard.txt","LOCAL ONLY");await app.vault.createBinary("Reset fixture/keep.png",new Uint8Array([1,2,3]).buffer);return true;})()')
+    assert remote('MKCOL','Reset fixture').status_code==201
+    assert remote('PUT','Reset fixture/note.md',b'NAS REFERENCE').status_code in (201,204)
+    assert remote('PUT','Reset fixture/new.txt',b'NAS NEW').status_code in (201,204)
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('!!document.querySelector("[data-reset-local]")'))
+    evaluate('(()=>{document.querySelector("[data-reset-local]").click();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".modal-title")?.textContent==="Reset local from NAS"'))
+    assert 'No backup or local trash' in evaluate('document.querySelector(".modal-content").textContent')
+    evaluate('(()=>{[...document.querySelectorAll(".modal button")].find(b=>b.textContent==="Cancel").click();return true;})()')
+    assert (VAULT/'Reset fixture/Local only/Deep/discard.txt').read_bytes()==b'LOCAL ONLY'
+    assert not evaluate('app.plugins.plugins["opencloud-sync"].settings.enabled')
+    record('reset_confirmation_explains_permanent_replacement_and_cancel_has_no_effect',passed=True)
+    # Instrument the client class before the button constructs its new engine.
+    evaluate('''(()=>{window.__resetRequest=window.__resetProto.request;window.__resetCalls=[];window.__resetBlocked=true;window.__resetProto.request=async function(method,path,...rest){window.__resetCalls.push({method,path});if(window.__resetBlocked&&method==='GET'&&path==='Reset fixture/note.md')return {status:403,headers:{},data:new ArrayBuffer(0)};return window.__resetRequest.call(this,method,path,...rest);};return true;})()''')
+    # Deliberately hang the next old-engine metadata request. Obsidian's
+    # requestUrl has no abort API; cancelling its engine must still release it.
+    evaluate('''(async()=>{const p=app.plugins.plugins['opencloud-sync'];p.settings.enabled=true;await p.start();window.__resetOldEngine=p.engine;const c=p.engine.client,original=c.transport.bind(c);window.__resetHung=false;c.transport=request=>{if(request.method==='PROPFIND'){window.__resetHung=true;return new Promise(()=>{});}return original(request);};return true;})()''')
+    wait_for(lambda: evaluate('window.__resetHung&&window.__resetOldEngine.running'))
+    evaluate('(()=>{document.querySelector("[data-reset-local]").click();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".modal-title")?.textContent==="Reset local from NAS"'))
+    evaluate('(()=>{window.__resetCalls=[];[...document.querySelectorAll(".modal button")].find(b=>b.textContent==="Replace local from NAS").click();return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine?.state.recovery&&app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"&&!app.plugins.plugins["opencloud-sync"].engine.running'))
+    assert evaluate('window.__resetOldEngine!==app.plugins.plugins["opencloud-sync"].engine&&!window.__resetOldEngine.running')
+    assert (VAULT/'Reset fixture/note.md').read_bytes()==b'LOCAL DIFFERENT'
+    assert (VAULT/'Reset fixture/new.txt').read_bytes()==b'NAS NEW'
+    assert not (VAULT/'Reset fixture/Local only/Deep/discard.txt').exists()
+    assert not (VAULT/'Reset fixture/Local only').exists()
+    assert (VAULT/'Reset fixture/keep.png').read_bytes()==bytes([1,2,3])
+    assert not any(p.name=='discard.txt' for p in (VAULT/'.trash').rglob('*')) if (VAULT/'.trash').exists() else True
+    assert evaluate('window.__resetCalls.every(c=>["PROPFIND","GET"].includes(c.method))')
+    assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return await app.vault.adapter.exists(p.recoveryPath);})()')
+    record('dashboard_reset_interrupts_sync_restores_healthy_files_and_deletes_local_only_without_trash_or_nas_writes',passed=True)
+    # Offline reload with a deliberately truncated large cache. The separate
+    # recovery marker must still prevent ordinary two-way uploads.
+    set_network(True)
+    wait_for(lambda: evaluate('navigator.onLine===false'))
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];window.__resetStatePath=p.statePath;await app.plugins.disablePlugin("opencloud-sync");await app.vault.adapter.write(window.__resetStatePath,"{");await app.vault.create("Reset fixture/offline.md","DISCARD OFFLINE");await app.plugins.enablePlugin("opencloud-sync");return true;})()')
+    wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine?.state.recovery'))
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.requests')==0
+    assert (VAULT/'Reset fixture/offline.md').exists()
+    evaluate('''(()=>{const proto=Object.getPrototypeOf(app.plugins.plugins['opencloud-sync'].engine.client);window.__resetCalls=[];const original=proto.request;proto.request=async function(method,path,...rest){window.__resetCalls.push({method,path});return original.call(this,method,path,...rest);};return true;})()''')
+    set_network(False)
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].engine?.state.lastRecovery&&!app.plugins.plugins["opencloud-sync"].engine.state.recovery&&!app.plugins.plugins["opencloud-sync"].engine.running'),seconds=90)
+    assert (VAULT/'Reset fixture/note.md').read_bytes()==b'NAS REFERENCE'
+    assert not (VAULT/'Reset fixture/offline.md').exists()
+    assert remote('GET','Reset fixture/offline.md').status_code==404
+    assert evaluate('window.__resetCalls.every(c=>["PROPFIND","GET"].includes(c.method))')
+    assert evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];return !await app.vault.adapter.exists(p.recoveryPath);})()')
+    assert not (VAULT/'OpenCloud sync recovery').exists()
+    record('offline_reset_survives_plugin_reload_and_corrupt_cache_then_resumes_without_backups_or_nas_writes',passed=True,injected_get_status=403,cache_deliberately_truncated=True)
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();return true;})()')
+    geometry=screenshot('dashboard-reset-narrow.png',390,'''(()=>{const p=document.querySelector('.opencloud-sync-panel'),b=p.querySelector('[data-reset-local]');return {width:innerWidth,overflow:p.scrollWidth>p.clientWidth,buttonHeight:b.getBoundingClientRect().height,buttonWidth:b.getBoundingClientRect().width};})()''')
+    assert geometry['width']==390 and not geometry['overflow'] and geometry['buttonHeight']>=44,geometry
+    record('reset_button_narrow_layout',passed=True,**geometry)
+    evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("Reset fixture/note.md"),"EDIT AFTER RESET");return true;})()')
+    wait_for(lambda: remote('GET','Reset fixture/note.md').content==b'EDIT AFTER RESET')
+    record('ordinary_two_way_sync_resumes_after_successful_reset',passed=True)
 
 if os.environ.get('OCS_OFFLINE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))

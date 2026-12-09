@@ -19,6 +19,7 @@ export class MemoryVault implements LocalVault {
     this.writes++;this.set(path,data);
   }
   async trash(path:string):Promise<void>{this.files.delete(path);}
+  async remove(path:string,expected:Uint8Array):Promise<void>{if(!bytesEqual(await this.read(path),expected))throw new Error('Local file changed');this.files.delete(path);}
   async removeEmptyFolder(path:string):Promise<boolean>{
     if(this.files.has(path)||[...this.files.keys(),...this.dirs].some(p=>p.startsWith(path+'/')))return false;
     this.dirs.delete(path);return true;

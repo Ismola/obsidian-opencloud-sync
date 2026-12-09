@@ -37,6 +37,18 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 
 ## Data integrity
 
+- Explicit Reset local from NAS is a persisted read-only-on-NAS recovery mode.
+  Per user instruction, replace local download-capable files and permanently
+  remove local-only files without backups/trash. Preserve excluded/upload-only
+  files and configuration. Complete discovery plus direct absent-file probes are
+  required before removals; retain recovery mode after errors/restarts. Persist
+  a separate small barrier before requests and remove it only after completion.
+  Checkpoint by elapsed time, not whole-cache writes per recovered file.
+- Conflict refresh reads targeted paths without invalidating the directory cache
+  or running ordinary reconciliation. Stale choices update snapshots for review;
+  the next explicit choice can resolve stable versions. Bulk refresh is bounded,
+  preserves failed snapshots and commits before cleaning replaced copies.
+
 - Preserve both versions on conflicting edits. Check local content again before
   applying downloads. Do not advance the synchronization baseline after errors.
 - Bulk conflict choices snapshot current paths, respect per-file version/rule

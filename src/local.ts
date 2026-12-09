@@ -35,7 +35,7 @@ export class ObsidianVault implements LocalVault {
     const parts=path.split('/').slice(0,-1);let current='';
     for(const part of parts) {current=current?current+'/'+part:part;if(!await this.app.vault.adapter.exists(current)){try{await this.app.vault.createFolder(current);}catch(error){if(!await this.app.vault.adapter.exists(current))throw error;}}}
   }
-  async write(path:string,data:Uint8Array,expected?:Uint8Array|null):Promise<void> {
+  async write(path:string,data:Uint8Array,expected?:Uint8Array|null,preserveBinary=true):Promise<void> {
     safePath(path);await this.directories(path);this.applying.add(path);
     try {
       const existing=this.app.vault.getAbstractFileByPath(path);
@@ -52,8 +52,10 @@ export class ObsidianVault implements LocalVault {
           const before=await this.read(path);
           if(expected&&!bytesEqual(before,expected))throw new Error('The file changed during download; retrying.');
           // Binary overrides retain a recoverable local copy.
-          const backup=CONFLICT_DIR+'/binary-backups/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'-'+existing.name;
-          await this.directories(backup);await this.app.vault.createBinary(backup,arrayBuffer(before));
+          if(preserveBinary){
+            const backup=CONFLICT_DIR+'/binary-backups/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'-'+existing.name;
+            await this.directories(backup);await this.app.vault.createBinary(backup,arrayBuffer(before));
+          }
           await this.app.vault.modifyBinary(existing,arrayBuffer(data));
         }
       } else await this.app.vault.createBinary(normalizePath(path),arrayBuffer(data));
@@ -62,6 +64,14 @@ export class ObsidianVault implements LocalVault {
   async trash(path:string):Promise<void> {
     const file=this.app.vault.getAbstractFileByPath(path);
     if(file instanceof TFile) {this.applying.add(path);try{await this.app.fileManager.trashFile(file);}finally{this.applying.delete(path);}}
+  }
+  async remove(path:string,expected:Uint8Array):Promise<void> {
+    safePath(path);if(!this.allowed(path))throw new Error('Cannot remove an excluded file.');
+    const file=this.app.vault.getAbstractFileByPath(path);
+    if(file instanceof TFile){this.applying.add(path);try{
+      if(!bytesEqual(await this.read(path),expected))throw new Error('The file changed before removal; retrying.');
+      await this.app.vault.delete(file);
+    }finally{this.applying.delete(path);}}
   }
   async removeEmptyFolder(path:string):Promise<boolean> {
     safePath(path);if(!this.allowed(path))return false;
