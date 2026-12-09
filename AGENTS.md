@@ -25,6 +25,9 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   non-authoritative. Never blindly retry MOVE or DELETE after uncertain commits.
 - HTTP diagnostics may include method, relative path and validated request ID;
   never include server URLs, credentials or response bodies.
+- Recognize allowlisted Missing parent ID errors as server metadata failures.
+  Keep affected jobs/baselines, do not infer absence from an omitted listing,
+  and do not count these paths as proof of a service-wide overload.
 - Distinguish local edit events from remote discovery when reusing local hashes.
   Offline checkpoints write a small pending queue, not the entire state cache.
 

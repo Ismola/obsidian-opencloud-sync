@@ -1,0 +1,21 @@
+{
+  "$kind": "http-request",
+  "order": 3000,
+  "method": "PROPFIND",
+  "url": "{{note_url}}",
+  "headers": {
+    "Depth": "0",
+    "Content-Type": "application/xml"
+  },
+  "body": {
+    "type": "xml",
+    "content": "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Metadata is readable',()=>pm.response.to.have.status(207));const missing=/Missing parent ID on node/.test(pm.response.text());console.log('Missing parent metadata:',missing);pm.test('No missing-parent storage error',()=>pm.expect(missing).to.equal(false));"
+    }
+  ]
+}

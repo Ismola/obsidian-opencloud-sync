@@ -163,6 +163,9 @@ and maximum concurrent operations **4**. These can be changed in settings.
   retries. Errors show the method, relative path and request ID when available.
 - MOVE and DELETE are reconciled after uncertain errors instead of being blindly
   repeated. Existing baselines and queued changes survive temporary server errors.
+- Known **Missing parent ID on node** failures are identified as server metadata
+  problems. Affected notes remain queued while healthy files continue. See
+  [metadata diagnosis and recovery](docs/METADATA-ERRORS.md).
 - Changed directory ETags guide bounded traversal into modified branches only.
 - Local events and a startup stat comparison find edits; unchanged idle checks
   do not read or hash all notes, or rewrite the full state file.

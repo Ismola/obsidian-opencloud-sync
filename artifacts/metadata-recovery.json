@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-09T10:12:09.766441+00:00",
+  "serverProductVersion": "9.3.0",
+  "scope": "Read-only metadata requests to a user-selected production note; no contents downloaded or files changed",
+  "beforeRestart": {
+    "selectedNotePropfind": 500,
+    "selectedNoteHead": 500,
+    "selectedNoteInParentListing": false,
+    "allowlistedDiagnosis": "Missing parent ID on node",
+    "healthyNeighborPropfind": 207,
+    "missingPathPropfindStatuses": [
+      404,
+      404,
+      404
+    ]
+  },
+  "intervention": "User performed a normal restart of the OpenCloud container",
+  "afterRestart": {
+    "selectedNotePropfind": 207,
+    "selectedNoteHead": 200,
+    "selectedNoteInParentListing": true,
+    "parentListingStatus": 207
+  },
+  "postman": {
+    "requests": 3,
+    "assertions": 6,
+    "failedAssertions": 0,
+    "exitCode": 0
+  },
+  "limitations": [
+    "A recovered metadata cache/state is consistent with this observation; the original trigger was not established.",
+    "No NAS filesystem or xattr repair was performed.",
+    "The observed file name, URLs, credentials and raw responses are excluded from this report."
+  ],
+  "passed": true
+}

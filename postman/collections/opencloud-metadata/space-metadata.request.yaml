@@ -1,0 +1,21 @@
+{
+  "$kind": "http-request",
+  "order": 1000,
+  "method": "PROPFIND",
+  "url": "{{space_url}}/",
+  "headers": {
+    "Depth": "0",
+    "Content-Type": "application/xml"
+  },
+  "body": {
+    "type": "xml",
+    "content": "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Metadata is readable',()=>pm.response.to.have.status(207));pm.test('Strong ETag property exists',()=>pm.expect(/<(?:[\\w-]+:)?getetag[^>]*>/.test(pm.response.text())).to.equal(true));"
+    }
+  ]
+}

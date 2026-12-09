@@ -1,0 +1,48 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+Read-only OpenCloud metadata diagnosis
+
+Root space-metadata
+
+  PROPFIND https://cloud.example.com/test-space/ [207 Multi-Status, 1.69 KB, 1797 ms]
+  Pass  Metadata is readable
+  Pass  Strong ETag property exists
+
+Root parent-listing
+
+  PROPFIND https://cloud.example.com/selected-folder [207 Multi-Status, 1.52 MB, 6.8 s]
+  Pass  Metadata is readable
+  Pass  Strong ETag property exists
+
+Root selected-note-metadata
+
+  PROPFIND https://cloud.example.com/selected-folder/selected-note.md [207 Multi-Status, 1.64 KB, 403 ms]
+  Pass  Metadata is readable
+  -
+  | 'Missing parent metadata:', false
+  -
+  Pass  No missing-parent storage error
+
+---------------------------------------------------------------------
+|                         |           executed |             failed |
+--------------------------+--------------------+---------------------
+|              iterations |                  1 |                  0 |
+--------------------------+--------------------+---------------------
+|                requests |                  3 |                  0 |
+--------------------------+--------------------+---------------------
+|            test-scripts |                  3 |                  0 |
+--------------------------+--------------------+---------------------
+|      prerequest-scripts |                  0 |                  0 |
+--------------------------+--------------------+---------------------
+|              assertions |                  6 |                  0 |
+---------------------------------------------------------------------
+| total run duration: 11.6 s                                        |
+---------------------------------------------------------------------
+| total data received: 1.52 MB (approx)                             |
+---------------------------------------------------------------------
+| average response time: 3 s [min: 403 ms, max: 6.8 s, s.d.: 2.7 s] |
+---------------------------------------------------------------------

@@ -333,3 +333,56 @@ test('a busy server rejecting concurrent downloads converges after automatic thr
   const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await ok(engine);
   assert.ok(rejected>0);assert.equal(local.files.size,60);assert.equal(engine.client.concurrency,1);assert.equal(engine.pending,0);
 });
+
+const missingParentXml='<?xml version="1.0"?><d:error xmlns:d="DAV" xmlns:s="http://sabredav.org/ns"><s:exception></s:exception><s:message>stat:could not read child node: internal error: Missing parent ID on node</s:message><s:errorcode></s:errorcode></d:error>';
+const missingParentResponse=()=>({status:500,headers:{},data:encode(missingParentXml).buffer as ArrayBuffer});
+
+test('missing parent metadata is identified without repeated requests or overload throttling',async()=>{
+  let requests=0;const client=new DavClient(settings(),'fake',async()=>{requests++;return missingParentResponse();});
+  await assert.rejects(client.stat('broken.md'),error=>{
+    assert.ok(error instanceof Error);assert.match(error.message,/Missing parent ID on node/);
+    assert.match(error.message,/Server repair is required/);assert.match(error.message,/file remains queued/);
+    assert.equal((error as {metadataInvalid?:boolean}).metadataInvalid,true);assert.equal((error as {transient?:boolean}).transient,false);return true;
+  });
+  assert.equal(requests,1);assert.equal(client.concurrency,4);
+});
+
+test('a note omitted from a successful listing but failing its stat must never be treated as deleted',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();remote.set('folder/note.md','preserve me');let broken=false;let saved:State|undefined;
+  const transport:Transport=request=>broken&&request.method==='PROPFIND'&&relative(request.url,remote)==='folder/note.md'?Promise.resolve(missingParentResponse()):remote.transport(request);
+  const config=settings();config.syncDeletions=true;
+  const engine=new SyncEngine(config,'fake',local,transport,undefined,async state=>{saved=structuredClone(state);});await ok(engine);
+  const baseline=structuredClone(engine.state.baselines['folder/note.md']);
+  remote.remove('folder/note.md');broken=true;await engine.sync();
+  assert.equal(engine.progress.phase,'retrying');assert.match(engine.progress.error,/Server repair is required/);
+  assert.equal(local.text('folder/note.md'),'preserve me');assert.deepEqual(saved?.baselines['folder/note.md'],baseline);
+  assert.deepEqual(saved?.pendingPaths,['folder/note.md']);
+  const restart=new SyncEngine(config,'fake',local,transport,saved,async()=>{});await restart.sync();
+  assert.equal(local.text('folder/note.md'),'preserve me');assert.equal(restart.pending,1);
+  // A genuine repair makes the note visible under its current validator again.
+  broken=false;remote.set('folder/note.md','preserve me');await ok(restart);assert.equal(restart.pending,0);
+});
+
+test('many metadata-broken paths cannot starve healthy files during discovery',async()=>{
+  const remote=new MemoryDav();const local=new MemoryVault();const counts=new Map<string,number>();
+  for(let i=0;i<12;i++)local.set(`broken-${i}.md`,'local copy');
+  for(let i=0;i<80;i++)remote.set(`folder-${i}/healthy.txt`,'healthy');
+  const transport:Transport=request=>{
+    const path=relative(request.url,remote);
+    if(request.method==='PROPFIND'&&path.startsWith('broken-')){counts.set(path,(counts.get(path)??0)+1);return Promise.resolve(missingParentResponse());}
+    return remote.transport(request);
+  };
+  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await engine.sync();
+  assert.equal(engine.progress.phase,'retrying');assert.equal(engine.progress.failed,12);assert.equal(engine.pending,12);
+  assert.equal(local.files.size,92);assert.equal(engine.state.discovery,undefined);assert.equal(counts.size,12);
+  assert.ok([...counts.values()].every(n=>n===1));assert.equal(engine.client.concurrency,4);
+  assert.equal(remote.calls.some(c=>['PUT','MOVE','DELETE'].includes(c.method)&&c.path.startsWith('broken-')),false);
+});
+
+test('only allowlisted valid WebDAV metadata errors receive a storage diagnosis',async()=>{
+  const secret='private-response-body';const response=missingParentResponse();response.data=encode(missingParentXml.replace('stat:could not read child node:',secret+':')).buffer as ArrayBuffer;
+  const client=new DavClient(settings(),'fake',async()=>response);
+  await assert.rejects(client.stat('note.md'),error=>{assert.doesNotMatch(String(error),/private-response-body/);assert.match(String(error),/Missing parent ID/);return true;});
+  let calls=0;const malformed=new DavClient(settings(),'fake',async()=>{calls++;return {status:500,headers:{},data:encode('not XML: Missing parent ID on node').buffer as ArrayBuffer};});
+  await assert.rejects(malformed.stat('note.md'),error=>{assert.doesNotMatch(String(error),/Server repair/);return true;});assert.equal(calls,3);
+});

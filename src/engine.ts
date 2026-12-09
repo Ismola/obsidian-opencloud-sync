@@ -71,7 +71,7 @@ export class SyncEngine {
     this.started=performance.now();this.client.resetMetrics();this.progress={...idleProgress(),phase:'checking',scanComplete:false,lastSuccess:this.state.lastSuccess};this.emit();
     let needsSave=!this.initialized||this.dirty.size>0;
     let lastCheckpoint=0;
-    const deferred=new Set<string>();let lastFailure='';
+    const deferred=new Set<string>();let lastFailure='';let transientFailures=0;
     try {
       await this.initialize();
       if(this.state.resolvedCopies?.length){needsSave=true;await this.cleanupConflicts();}
@@ -111,7 +111,7 @@ export class SyncEngine {
             if(reconciled===false){this.progress.total--;return;}
             if(this.dirty.get(path)===revision){this.dirty.delete(path);this.localDirty.delete(path);}this.fileChanged(path);this.progress.done++;this.emit();
           } catch(error){
-            if(error instanceof DavError&&error.transient) {
+            if(error instanceof DavError&&(error.transient||error.metadataInvalid)) {
               // A failed write may already have committed. Reconcile against a
               // fresh validator next time, without advancing its old baseline.
               this.recheck.add(path);deferred.add(path);this.progress.failed++;
@@ -122,7 +122,9 @@ export class SyncEngine {
               const latest=this.dirty.get(path);
               if(latest!==undefined){this.dirty.delete(path);this.dirty.set(path,latest);}
               this.fileChanged(path);this.emit();
-              if(this.progress.failed>=Math.max(4,this.settings.concurrency))throw error;
+              // Several corrupt paths do not establish a service-wide outage:
+              // keep them queued and allow healthy files to finish the scan.
+              if(error.transient&&++transientFailures>=Math.max(4,this.settings.concurrency))throw error;
               return;
             }
             if(error instanceof DavError&&[409,412].includes(error.status))this.recheck.add(path);

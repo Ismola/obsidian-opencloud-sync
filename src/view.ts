@@ -21,7 +21,7 @@ export class SyncStatusView extends ItemView {
     state.createEl('strong',{text:labels[p.phase]});
     if(p.current)root.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)root.createEl('p',{text:p.error,cls:'ocs-error'});
-    if(p.phase==='retrying')root.createEl('p',{text:`${this.plugin.engine?.pending??0} files are waiting to retry. ${p.failed?`${p.failed} files encountered temporary server errors; retries slow down while the server recovers.`:'Files changed during synchronization and will retry on the next check.'}`,cls:'ocs-muted'});
+    if(p.phase==='retrying')root.createEl('p',{text:`Files waiting to retry: ${this.plugin.engine?.pending??0}. ${p.error.includes('Missing parent ID on node')?'The affected path needs a metadata repair in OpenCloud. Its data is preserved; other files continue.':p.failed?`Files with server errors: ${p.failed}. Retries slow down while the server recovers.`:'Files changed during synchronization and will retry on the next check.'}`,cls:'ocs-muted'});
     const progress=root.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
     if(!p.scanComplete) {
       if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');

@@ -1,7 +1,7 @@
 {
   "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
-  "pluginVersion": "0.1.7",
-  "bundleSha256": "9f82298570a5b4ea179fad28281f7065d267d55fc9df4da25331f5ecc005af4a",
+  "pluginVersion": "0.1.8",
+  "bundleSha256": "b55939d4a08541fc74bf1d180e9949303cb4b523077c4a14ac5052efc924ef37",
   "results": [
     {
       "name": "startup",
@@ -9,27 +9,27 @@
     },
     {
       "name": "automatic_new_md_upload",
-      "elapsedMs": 5564
+      "elapsedMs": 5646
     },
     {
       "name": "automatic_md_edit_upload",
-      "elapsedMs": 1627
+      "elapsedMs": 1665
     },
     {
       "name": "automatic_md_edit_download",
-      "elapsedMs": 2866
+      "elapsedMs": 2896
     },
     {
       "name": "automatic_txt_upload",
-      "elapsedMs": 1617
+      "elapsedMs": 1612
     },
     {
       "name": "automatic_txt_download",
-      "elapsedMs": 2882
+      "elapsedMs": 3180
     },
     {
       "name": "automatic_embedded_image_upload",
-      "elapsedMs": 2025
+      "elapsedMs": 2326
     },
     {
       "name": "nas_images_and_other_files_not_downloaded",
@@ -80,6 +80,14 @@
       "passed": true
     },
     {
+      "name": "missing_parent_metadata_preserves_local_note_with_deletion_propagation_enabled",
+      "passed": true
+    },
+    {
+      "name": "metadata_repair_recovers_queued_note_without_cache_reset",
+      "passed": true
+    },
+    {
       "name": "offline_edits_queue_without_nas_requests",
       "passed": true
     },
@@ -90,7 +98,7 @@
     {
       "name": "online_event_automatically_resumes_queued_edits",
       "passed": true,
-      "elapsedMs": 2356
+      "elapsedMs": 2359
     },
     {
       "name": "dashboard_layout",

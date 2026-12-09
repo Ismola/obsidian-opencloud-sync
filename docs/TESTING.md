@@ -7,7 +7,7 @@ was copied, modified, or benchmarked.
 
 ## Automated regression suite
 
-`npm test`: **89 tests passed, 0 failed**. The suite covers:
+`npm test`: **93 tests passed, 0 failed**. The suite covers:
 
 - Default MD/TXT rules, upload-only embedded images, ordered regex filters,
   ignored subtrees, internal folders, and custom vault configuration folders.
@@ -43,6 +43,10 @@ was copied, modified, or benchmarked.
 - Accepted PUT/MOVE/DELETE operations followed by HTTP 500, preserving recreated
   notes, diagnostics without response bodies/credentials, and retaining caches
   and local notes when a folder listing fails.
+- Recognizing valid Missing parent ID storage errors without repeated requests
+  or overload throttling, preserving local notes omitted from remote listings,
+  keeping baselines/jobs across restart, and allowing healthy work to finish
+  even when more than four paths have broken metadata.
 - Permission failures, malformed XML, and recovery after a process restart
   following a failed remote update or trash operation.
 - A synthetic **10,000-note** tree: a warm unchanged check makes one request,
@@ -83,6 +87,30 @@ The real Obsidian harness can also inject one persistent download failure throug
 reduced request concurrency, visible operation/request ID and recovery without a
 cache reset. These are controlled failures, not evidence of the mobile error's
 underlying server cause. Physical Android/iOS hardware remains untested.
+
+## Reproduced metadata failure and recovery in 0.1.8
+
+After receiving a specific affected path, read-only production requests reproduced
+HTTP 500 with the allowlisted error **Missing parent ID on node**. The same path
+also returned HEAD 500 and was absent from a successful parent listing. A healthy
+neighbor returned 207 and genuinely missing paths returned 404. The server's
+capabilities reported OpenCloud **9.3.0**.
+
+The user restarted the OpenCloud container. The selected note then returned
+PROPFIND **207**, HEAD **200**, and appeared in its parent's successful listing.
+No production note was rewritten, removed or renamed during diagnosis.
+
+The saved read-only collection passed **3 requests / 6 assertions**, exit 0,
+after that restart. See [metadata-diagnostic.txt](../artifacts/metadata-diagnostic.txt)
+and [metadata-recovery.json](../artifacts/metadata-recovery.json). Real paths and
+server identifiers are excluded from these public reports. For reproduction and
+the limits of the diagnosis, see [METADATA-ERRORS.md](METADATA-ERRORS.md).
+
+The Obsidian harness's `OCS_METADATA_FIXTURE=1` option deliberately simulates the
+same omitted-listing/direct-stat-error combination in its isolated test folder.
+It checks that the local note and baseline survive with deletion propagation
+enabled, unrelated downloads finish, the diagnosis appears in the dashboard,
+and the pending note converges after the injected fault is removed.
 
 ## Live engine against OpenCloud
 

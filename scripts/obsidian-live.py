@@ -374,6 +374,32 @@ if os.environ.get('OCS_SERVER_ERROR_FIXTURE'):
     assert (VAULT/'server-500.txt').read_bytes()==b'Queued during injected HTTP 500\n'
     record('injected_http500_pending_note_recovers_without_resetting_cache',passed=True)
 
+if os.environ.get('OCS_METADATA_FIXTURE'):
+    assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'metadata-note.txt').exists())
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];window.__previousDeletions=p.settings.syncDeletions;await p.configure({...p.settings,syncDeletions:true});return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+    # Simulate the observed NAS inconsistency: the parent lists successfully
+    # without this note, but its direct stat reports missing parent metadata.
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__injectMetadataError=true;c.transport=async request=>{if(window.__injectMetadataError&&request.method==='PROPFIND'&&request.url.endsWith('/metadata-note.txt'))return {status:500,headers:{},data:new TextEncoder().encode('<d:error xmlns:d="DAV" xmlns:s="http://sabredav.org/ns"><s:message>stat:could not read child node: internal error: Missing parent ID on node</s:message></d:error>').buffer};return original(request);};return true;})()''')
+    assert remote('DELETE','metadata-note.txt').status_code==204
+    assert remote('PUT','metadata-healthy.txt',b'Healthy metadata note\n').status_code in (201,204)
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="retrying"'))
+    assert (VAULT/'metadata-note.txt').read_bytes()==b'Preserve local note during missing-parent metadata error\n'
+    assert (VAULT/'metadata-healthy.txt').read_bytes()==b'Healthy metadata note\n'
+    assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.concurrency')==4
+    assert evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.baselines["metadata-note.txt"]')
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('document.querySelector(".opencloud-sync-panel")?.textContent.includes("Missing parent ID on node")'))
+    screenshot('dashboard-metadata-repair.png',1200)
+    record('missing_parent_metadata_preserves_local_note_with_deletion_propagation_enabled',passed=True)
+    assert remote('PUT','metadata-note.txt',b'Preserve local note during missing-parent metadata error\n').status_code in (201,204)
+    evaluate('(async()=>{window.__injectMetadataError=false;await app.plugins.plugins["opencloud-sync"].syncNow();return true;})()')
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:window.__previousDeletions});return true;})()')
+    record('metadata_repair_recovers_queued_note_without_cache_reset',passed=True)
+
 if os.environ.get('OCS_OFFLINE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
     evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.request.bind(c);window.__offlineRequests=0;c.request=(...args)=>{window.__offlineRequests++;return original(...args);};return true;})()''')

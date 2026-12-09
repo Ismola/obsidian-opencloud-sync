@@ -7,11 +7,20 @@ const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
 const decodeXml=(s:string)=>s.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const items = <T>(value:T|T[]|undefined):T[] => value===undefined?[]:Array.isArray(value)?value:[value];
+function missingParentMetadata(response:TransferResponse):boolean {
+  if(response.status!==500||response.data.byteLength>16384)return false;
+  const xml=new TextDecoder().decode(response.data);
+  if(/<!DOCTYPE|<!ENTITY/i.test(xml)||XMLValidator.validate(xml)!==true)return false;
+  try {
+    const message=(parser.parse(xml) as {error?:{message?:unknown}}).error?.message;
+    return typeof message==='string'&&/\bMissing parent ID on node\b/.test(message);
+  } catch{return false;}
+}
 export class DavError extends Error {
-  constructor(public status:number,readonly method='',readonly path='',readonly requestId='') {
-    super(`OpenCloud returned HTTP ${status}.${method?` ${method} /${path}`:''}${requestId?` (request ${requestId})`:''}`);
+  constructor(public status:number,readonly method='',readonly path='',readonly requestId='',readonly metadataInvalid=false) {
+    super(`OpenCloud returned HTTP ${status}.${method?` ${method} /${path}`:''}${requestId?` (request ${requestId})`:''}${metadataInvalid?' OpenCloud cannot read the parent metadata for this path (Missing parent ID on node). Server repair is required; this file remains queued.':''}`);
   }
-  get transient():boolean{return this.status===429||(this.status>=500&&this.status<600);}
+  get transient():boolean{return !this.metadataInvalid&&(this.status===429||(this.status>=500&&this.status<600));}
 }
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
@@ -36,7 +45,7 @@ export class DavClient {
   get concurrency():number{return this.parallelism;}
   private failure(response:TransferResponse,method:string,path:string):DavError {
     const id=response.headers['x-request-id']??response.headers['request-id']??'';
-    return new DavError(response.status,method,path,/^[a-zA-Z0-9_./:-]{1,128}$/.test(id)?id:'');
+    return new DavError(response.status,method,path,/^[a-zA-Z0-9_./:-]{1,128}$/.test(id)?id:'',missingParentMetadata(response));
   }
   stop():void {this.cancellation.abort();}
   private async wait(ms:number):Promise<void> {
@@ -87,6 +96,10 @@ export class DavClient {
         const response=await this.transfer(request);
         response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
         this.bytes+=response.data.byteLength;this.tick();
+        // This is a persistent storage metadata failure, not overload. Repeating
+        // the same request or reducing concurrency cannot repair it. Retain its
+        // job and report only an allowlisted diagnosis, never the raw body.
+        if(missingParentMetadata(response))return response;
         // DELETE/MOVE can commit before an error response. Reconcile with fresh
         // metadata instead of repeating either non-idempotent operation. A MOVE
         // retry would turn an accepted creation into a misleading source 404.
