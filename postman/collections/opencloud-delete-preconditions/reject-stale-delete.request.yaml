@@ -1,0 +1,16 @@
+{
+  "$kind": "http-request",
+  "order": 7500,
+  "method": "DELETE",
+  "url": "{{test_url}}/remote.txt",
+  "headers": {
+    "If-Match": "\"opencloud-sync-deliberately-invalid\""
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('DELETE rejects a stale validator',()=>pm.response.to.have.status(412));"
+    }
+  ]
+}

@@ -6,6 +6,86 @@ to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory r
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
 
+## Unequal links and mixed operations in 0.1.14
+
+**191 automated tests** pass. New regressions cover transport failures and timeouts
+without starving healthy downloads; sanitized network diagnostics; pending local
+deletions following moved resource IDs; local choices applying deletion conflicts;
+ambiguous deletion acknowledgements; persisted own-staging cleanup; preserving
+other clients' temporary uploads; and read-only recovery deferring housekeeping.
+Failed unchanged cleanup does not repeatedly write the whole synchronization cache.
+
+The new loopback HTTP workload primes **50,000 notes and 20,000 ignored assets**
+into eight independent client caches, then uses link profiles of 1–80 ms latency
+and response byte-rate delays down to 256 KiB/s. One client remains offline with
+edits/deletions, another disconnects and restarts, and the fixture injects failures
+before server handling and after successful writes. A dedicated phase asserts six
+truncated GET bodies were actually exercised. It also injects four 429/503s,
+holds a response until Pause, and checks a late response cannot restart the stopped
+engine. Mutations include remote churn, 40 local moves, local/remote deletes,
+2,000 new deeply nested notes, an entire folder move, and deletion of half that
+batch's subtrees. A new offline note survives inside a removed ancestor; an ignored
+image keeps only its necessary local folders. Final contents are compared on every
+client, including absence of orphan notes and leaked tracked staging files.
+
+The **100,000-note/six-client** move regression is rerun separately. Reports:
+[network workload](../artifacts/stress-network-0.1.14.json),
+[scaled CI workload](../artifacts/network-ci-0.1.14.json), and
+[large moves](../artifacts/stress-moves-0.1.14.json).
+The initial large import bypasses injected link delays; profile stages use actual
+loopback HTTP. These are simulated link conditions, not physical mobile devices,
+OS packet loss or measurements of NAS throughput.
+
+A separate real-NAS fixture uses **96 notes, 16 new uploads and three independent
+clients** with additional 0/20/40 ms delays. A real accepted staging PUT has its
+response deliberately discarded, cleanup initially fails, and the client restarts
+from persisted state. Healthy uploads continue; reconnect cleans only its own
+temporary file. Offline edits/deletions follow an actual NAS folder move. A content
+edit against a deletion stays a conflict, and local choice sends normal DELETE.
+After convergence, each unchanged client uses one request. All files are synthetic
+inside a hidden unique folder, removed in finally.
+Report: [live-network-0.1.14.json](../artifacts/live-network-0.1.14.json).
+
+Actual **Obsidian 1.15.1 desktop** verifies the same moved offline-deletion behavior
+and the dashboard's explanation and **Use local** button, alongside ordinary note
+transfers, normal DELETE, embedded-image upload-only rules and narrow layout.
+Report: [obsidian-network.json](../artifacts/obsidian-network.json). Its hash comes
+from the bundle copied into the running test vault, not a later working-tree build.
+Android/iOS hardware remains untested.
+
+```sh
+npm run test:network
+NETWORK_NOTES=4000 NETWORK_MUTATIONS=240 NETWORK_TIME_SCALE=0.03 NETWORK_REPORT=artifacts/network-ci.json npm run test:network
+npm run test:network:live
+npm run build
+DISPLAY=:0 OCS_NETWORK_FIXTURE=1 OCS_MOVE_FIXTURE=1 OCS_DELETE_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 /path/to/python scripts/obsidian-live.py
+```
+
+### DELETE precondition limitation observed in 0.1.14
+
+The strict saved diagnostic sent DELETE with a deliberately incorrect If-Match
+to a synthetic note on the configured NAS. It returned **204**, and the following
+GET returned **404**: the version condition was ignored. All **three assertions
+fail**, and the command deliberately retains its **nonzero exit status** rather
+than turning this into a passing capability check. The separate normal WebDAV
+contract still passes. Diagnostic fixture cleanup runs in finally.
+
+```sh
+npm run test:delete-preconditions
+```
+
+Evidence: [strict collection](../postman/collections/opencloud-delete-preconditions),
+[failed run](../artifacts/postman-delete-preconditions.txt), and
+[structured assumptions](NETWORK-SIMULATION.context.yaml).
+The [upstream DELETE handler](https://github.com/opencloud-eu/reva/blob/main/internal/http/services/owncloud/ocdav/delete.go)
+also shows no ETag passed to DeleteRequest; that source inspection supports the
+observation but does not establish behavior of every release or deployment.
+
+Per user instruction, the plugin continues normal DELETE managed by OpenCloud.
+Fresh preflight metadata and no blind retry reduce risk, but a concurrent edit
+between that check and DELETE cannot be made atomic solely by this client.
+No locking or server configuration is changed by these tests.
+
 ## Moves, stale validators and offline clients in 0.1.13
 
 **179 automated tests** pass, including 23 focused move regressions. They cover

@@ -22,6 +22,12 @@ export class IndexedDav extends MemoryDav {
     this.children.get(from.includes('/')?from.slice(0,from.lastIndexOf('/')):'')?.delete(from);
     this.touch(from);this.tags.delete(from);return files;
   }
+  removeFolder(from:string):string[] {
+    assert.ok(from&&this.dirs.has(from));const files=[...this.files.keys()].filter(path=>path.startsWith(from+'/'));
+    for(const path of files)this.remove(path);
+    for(const path of [...this.dirs])if(path===from||path.startsWith(from+'/')){this.dirs.delete(path);this.tags.delete(path);this.ids.delete(path);this.children.delete(path);}
+    this.children.get(from.includes('/')?from.slice(0,from.lastIndexOf('/')):'')?.delete(from);this.touch(from);this.tags.delete(from);return files;
+  }
   constructor(){
     super();const fallback=this.transport;
     this.transport=async request=>{

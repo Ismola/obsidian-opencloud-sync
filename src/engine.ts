@@ -29,7 +29,7 @@ export class SyncEngine {
     private fileChanged:(path:string)=>void=()=>{},private persistQueue?:(target:string,paths:string[])=>Promise<void>) {
     this.rules=new Rules(settings.rules,local.excludedPrefixes??[]);
     this.state=saved?.version===1&&saved.target===targetKey(settings)?saved:emptyState(targetKey(settings));
-    this.client=new DavClient(settings,password,transport,()=>this.emit());
+    this.client=new DavClient(settings,password,transport,()=>this.emit(),this.state.staging??=[]);
     this.tree=new RemoteTree(this.client,this.state,this.rules);
     for(const path of this.state.managedFolders??[]){safePath(path);if(!this.rules.skipDirectory(path))this.managedFolders.add(path);}
     for(const path of Object.keys(this.state.baselines))if(this.rules.mode(path)==='both')this.rememberParents(path);
@@ -93,6 +93,7 @@ export class SyncEngine {
     const deferred=new Set<string>();let lastFailure='';let transientFailures=0;
     try {
       await this.initialize();
+      if(this.client.pendingStages){const cleaned=await this.client.cleanupStages();needsSave ||= cleaned;}
       if(this.state.resolvedCopies?.length){needsSave=true;await this.cleanupConflicts();}
       let complete=false;let restarts=0;
       do {
@@ -223,15 +224,19 @@ export class SyncEngine {
       const base=this.state.baselines[from];const conflict=this.state.conflicts[from];const remote=this.tree.files.get(to)!;
       try {
         if(await this.local.stat(to))return;
-        const source=await this.local.stat(from);if(!source)return;
-        const bytes=await this.local.read(from);
+        const source=await this.local.stat(from);
+        const bytes=source?await this.local.read(from):null;
         if(!this.absentParent(from)&&await this.client.stat(from))return;
+        if(!source&&(await this.local.stat(from)||await this.local.stat(to)))return;
         const oldRevision=this.dirty.get(from),newRevision=this.dirty.get(to);
         this.transferring.add(from);this.transferring.add(to);this.progress.phase='moving';this.progress.current=to;this.emit();
-        await this.local.move!(from,to,bytes);
-        const current=await this.local.stat(to);if(!current)throw new Error('The moved local note disappeared.');
-        const unchanged=!!base&&await hash(await this.local.read(to))===base.hash;
-        if(base)this.state.baselines[to]={...base,mtime:unchanged?current.mtime:-1,size:current.size,id:remote.id};delete this.state.baselines[from];
+        if(bytes)await this.local.move!(from,to,bytes);
+        const current=source?await this.local.stat(to):null;if(source&&!current)throw new Error('The moved local note disappeared.');
+        const unchanged=!!base&&!!current&&await hash(await this.local.read(to))===base.hash;
+        // A missing source is a queued local deletion. Move its common baseline
+        // too, so unchanged remote contents can be deleted at the new path and
+        // a concurrent content edit still becomes a reviewable conflict.
+        if(base)this.state.baselines[to]={...base,mtime:unchanged?current!.mtime:-1,size:current?.size??base.size,id:remote.id};delete this.state.baselines[from];
         if(conflict){this.state.conflicts[to]={...conflict,path:to,id:remote.id};delete this.state.conflicts[from];}
         this.queueParents(from);this.rememberParents(to);
         if(this.dirty.get(from)===oldRevision){this.dirty.delete(from);this.localDirty.delete(from);}
@@ -239,7 +244,7 @@ export class SyncEngine {
         this.retryReasons.delete(from);this.retryReasons.delete(to);
         if(!unchanged||remote.etag!==base?.etag)this.mark(to);
         if(await this.local.stat(from))this.mark(from);
-        moved++;this.progress.moves++;this.progress.done++;this.progress.total++;
+        moved++;if(source)this.progress.moves++;this.progress.done++;this.progress.total++;
       } catch(error) {
         if(this.disposed||error instanceof SyncStoppedError)throw new SyncStoppedError();
         if(error instanceof DavError){
@@ -454,7 +459,14 @@ export class SyncEngine {
       if(previouslyPresent&&!remote&&base?.id&&mode==='both'&&this.settings.syncDeletions)return false;
     }
     if(!discoveryComplete&&!remote&&base&&this.settings.syncDeletions)return false;
-    if(this.state.conflicts[path])return;
+    if(this.state.conflicts[path]){
+      if(discoveryComplete&&!local&&!remote){
+        const metadata=this.absentParent(path)?null:await this.client.stat(path);
+        if(metadata){if(!metadata.directory)this.tree.record(metadata);}
+        else await this.clearAbsentConflict(path,false);
+      }
+      return;
+    }
     if(!local&&!remote) {if(base&&discoveryComplete&&mode==='both')this.queueParents(path);delete this.state.baselines[path];return;}
     if(!local&&remote) {
       if(base&&this.settings.syncDeletions&&mode==='both') {
@@ -608,8 +620,11 @@ export class SyncEngine {
   private async resolveInternal(path:string,choice:'local'|'remote',persist=true):Promise<void> {
     const conflict=this.state.conflicts[path];if(!conflict)throw new ConflictResolutionError('Conflict no longer exists.');
     const remote=await this.client.stat(path);
-    if(!remote)throw new ConflictResolutionError('The remote file is unavailable. Refresh the conflict after checking the NAS.');
     const local=await this.local.stat(path);
+    if(!remote){
+      if(local)throw new ConflictResolutionError('The remote file is unavailable. Refresh the conflict after checking the NAS.');
+      await this.clearAbsentConflict(path,persist);return;
+    }
     const localHash=local?await hash(await this.local.read(path)):'';
     if(remote.etag!==conflict.remoteEtag||localHash!==conflict.localHash||!!(conflict.id&&remote.id&&conflict.id!==remote.id)) {
       await this.refreshConflictInternal(path,persist);
@@ -617,8 +632,14 @@ export class SyncEngine {
       throw new ConflictResolutionError('The conflict has been updated to the latest versions. Choose again to apply them.');
     }
     if(choice==='local') {
-      if(!local||!this.rules.upload(path,this.local.embedded(path)))throw new ConflictResolutionError('This file cannot be uploaded under the current rules.');
-      await this.push(path,localHash,remote.etag);
+      if(!local){
+        if(!this.settings.syncDeletions||this.rules.mode(path)!=='both')throw new ConflictResolutionError('Enable note deletion propagation to apply this local deletion.');
+        if(await this.local.stat(path))throw new ConflictResolutionError('The local note changed. Refresh the conflict and choose again.');
+        await this.client.remove(path,remote.etag);this.tree.forget(path);delete this.state.baselines[path];delete this.state.conflicts[path];this.queueParents(path);this.fileChanged(path);
+      }else{
+        if(!this.rules.upload(path,this.local.embedded(path)))throw new ConflictResolutionError('This file cannot be uploaded under the current rules.');
+        await this.push(path,localHash,remote.etag);
+      }
     } else {
       if(!this.rules.download(path))throw new ConflictResolutionError('Downloading this file is disabled by its rule.');
       await this.pull(path,remote.etag,local?localHash:null);
@@ -652,6 +673,7 @@ export class SyncEngine {
       if(this.disposed)throw new SyncStoppedError();
       try {
         const remote=await this.client.stat(path);
+        if(!remote&&!await this.local.stat(path)){await this.clearAbsentConflict(path,persist);return;}
         if(!remote||remote.directory)throw new ConflictResolutionError('The remote file is unavailable. Check its location on the NAS.');
         const content=this.rules.download(path)?await this.client.download(path,remote.etag):undefined;
         const local=await this.local.stat(path);const localHash=local?await hash(await this.local.read(path)):'';
@@ -672,5 +694,12 @@ export class SyncEngine {
         this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();return;
       }catch(error){if(!(error instanceof DavError&&error.status===412)||attempt===2)throw error;}
     }
+  }
+  private async clearAbsentConflict(path:string,persist:boolean):Promise<void> {
+    const conflict=this.state.conflicts[path];if(!conflict)return;
+    if(conflict.copyPath)(this.state.resolvedCopies??=[]).push(conflict.copyPath);
+    this.tree.forget(path);delete this.state.conflicts[path];delete this.state.baselines[path];this.queueParents(path);this.fileChanged(path);
+    if(persist){await this.save();await this.cleanupConflicts();await this.save();}
+    this.progress.phase=this.dirty.size?'retrying':'idle';this.progress.current='';this.emit();
   }
 }

@@ -1,0 +1,51 @@
+purpose:
+  stands_in_for: OpenCloud WebDAV and per-client connection conditions, using the repository's existing indexed model behind loopback HTTP.
+  unblocks: Reproducible sync-engine races, ambiguous commits, slow links and offline recovery without changing production notes.
+assumptions:
+  - id: puts-check-validators
+    status: supported
+    claim: The configured NAS rejected the deliberately stale conditional PUT exercised by the saved contract checks.
+    reason: The live contract assertion passed; this is scoped to the tested endpoint and run.
+    verification: On 2026-12-10 the normal saved collection passed 12 requests and 19 assertions, including conditional PUT and non-overwriting MOVE.
+    source: postman/collections/opencloud-contract; artifacts/postman.txt
+    updated_at: '2026-12-10'
+  - id: ids-follow-moves
+    status: supported
+    claim: Resource IDs stayed stable across the note, folder and ancestor moves exercised on the configured NAS.
+    reason: Saved live assertions and the separate move and network fixtures preserve identities at new paths.
+    verification: The 0.1.13 saved move run passed 16 requests and 40 assertions. The 0.1.14 live network fixture followed moved offline edits/deletions across restart.
+    source: postman/collections/opencloud-moves; artifacts/postman-moves.txt; artifacts/live-network-0.1.14.json
+    updated_at: '2026-12-10'
+  - id: delete-checks-validator
+    status: contradicted
+    claim: The tested NAS rejects DELETE when If-Match contains an incorrect ETag.
+    reason: It returned 204 and the next GET returned 404, so an optimistic preflight stat is not an atomic delete guard.
+    verification: Strict diagnostic ran 2 requests; all 3 assertions failed and its nonzero exit status was preserved. The upstream handler inspection also showed no ETag in DeleteRequest.
+    source: postman/collections/opencloud-delete-preconditions; artifacts/postman-delete-preconditions.txt; https://github.com/opencloud-eu/reva/blob/main/internal/http/services/owncloud/ocdav/delete.go
+    updated_at: '2026-12-10'
+  - id: lost-responses-can-follow-commits
+    status: supported
+    claim: The client retains and reconciles work when the fixture discards a response after a successful write.
+    reason: The HTTP model processes PUT/MOVE/DELETE before destroying the connection; final contents, conflicts and own temporary paths are checked.
+    verification: Eight-client loopback workload and separate three-client real-NAS response-discard fixture converge in the recorded scenarios.
+    source: scripts/network-fixture.ts; scripts/stress-network.ts; scripts/live-network.ts; artifacts/stress-network-0.1.14.json; artifacts/live-network-0.1.14.json
+    updated_at: '2026-12-10'
+  - id: abrupt-crash-and-unbounded-late-commits
+    status: unknown
+    claim: No temporary orphan can survive a process crash before checkpoint or a server commit delayed beyond the recorded test window.
+    reason: Pending staging paths are saved at ordinary sync checkpoints. The tests do not establish behavior of an uncheckpointed process crash or arbitrarily late server commit.
+    verification: Caught failures, normal restarts and held-response cancellation are covered; the stronger crash/late-commit claim is not.
+    source: src/dav.ts; src/engine.ts; docs/PERFORMANCE.md
+    updated_at: '2026-12-10'
+  - id: physical-network-equivalence
+    status: unknown
+    claim: Injected loopback delays and response failures reproduce all physical mobile radio and OS suspension behavior.
+    reason: Server delays model latency and transfer time, not kernel packet loss or iOS/Android lifecycle scheduling.
+    verification: Actual HTTP and desktop Obsidian were exercised. No Android/iOS hardware or radio network was used.
+    source: scripts/network-fixture.ts; artifacts/obsidian-network.json; docs/TESTING.md
+    updated_at: '2026-12-10'
+fingerprints:
+  - id: network-workload-0114
+    date: '2026-12-10'
+    commit: Based on bd45d71; shipping 0.1.14 changes and evidence are committed together.
+    cli: Node 24, Postman CLI 1.74.0 for saved live assertions; the network fixture is the existing repository model, not a deployed Postman simulation.

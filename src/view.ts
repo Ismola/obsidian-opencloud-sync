@@ -135,7 +135,7 @@ export class SyncStatusView extends ItemView {
       if(conflicts.length>this.visibleConflicts)root.createEl('p',{text:`Showing ${this.visibleConflicts} of ${conflicts.length}. Bulk actions include all conflicts.`,cls:'ocs-muted'});
       for(const conflict of conflicts.slice(0,this.visibleConflicts)) {
         const row=root.createDiv({cls:'ocs-conflict'});row.createEl('strong',{text:conflict.path});
-        row.createEl('p',{text:'Both versions are preserved. Choose which version should become the shared note.',cls:'ocs-muted'});
+        row.createEl('p',{text:conflict.localHash?'Both versions are preserved. Choose which version should become the shared note.':'This device deleted the note. Use local applies the deletion; Use remote restores the NAS version.',cls:'ocs-muted'});
         if(conflict.copyPath)row.createEl('button',{text:'View remote copy'}).onclick=()=>void this.app.workspace.openLinkText(conflict.copyPath,'',false);
         for(const [label,choice]of [['Use local','local'],['Use remote','remote']] as const) {
           const button=row.createEl('button',{text:label});button.disabled=recovering||!!this.plugin.engine?.running||(choice==='remote'&&!this.plugin.engine?.rules.download(conflict.path));

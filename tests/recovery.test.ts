@@ -17,7 +17,7 @@ test('a lost acknowledgement after an accepted update recovers without a false c
   };
   const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});
   remote.set('note.md','before');await ok(engine);local.set('note.md','offline edit');engine.mark('note.md');drop=true;
-  await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(decode(remote.files.get('note.md')!),'offline edit');
+  await engine.sync();assert.equal(engine.progress.phase,'retrying');assert.equal(decode(remote.files.get('note.md')!),'offline edit');
   await ok(engine);assert.deepEqual(engine.state.conflicts,{});assert.equal(local.text('note.md'),'offline edit');
   assert.equal(engine.fileStatus((await local.stat('note.md'))!),'synced');
 });

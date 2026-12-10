@@ -1,5 +1,44 @@
 # Large vaults, concurrent clients and recovery
 
+## Mixed operations on eight unequal links in 0.1.14
+
+The new [network workload](../artifacts/stress-network-0.1.14.json) starts with
+50,000 MD/TXT notes, 20,000 ignored assets and eight independent vaults/caches.
+After a direct-transport initial prime, requests traverse loopback HTTP. Profiles
+include fast/wifi/slow links, a disconnected client, flapping connectivity and
+lost write acknowledgements, with 1–80 ms latency and byte-rate delays down to
+256 KiB/s. Creation, deletion and movement overlap with discovery. A 2,000-note
+nested batch is moved and half its area subtrees are deleted while a client is
+offline. Every remaining note's bytes and every obsolete path are checked on all
+clients after convergence. Separate injection counters prove the configured
+truncated-body, overload and ambiguous-commit cases ran.
+
+Two defects were reproduced and fixed: an offline deletion was forgotten when
+its resource moved, and an interrupted staging PUT left a temporary NAS file.
+Pending deletions now follow the baseline's resource ID. Changed contents remain
+a conflict and local choice can apply the deletion. Only this client's tracked
+UUID staging paths are cleaned with fresh validators; failed cleanup persists
+across normal restarts. It adds no shared-directory scans or per-upload cache
+writes. Successful creations add no extra cleanup requests. Unchanged failed
+cleanup likewise does not force a full state write on each poll. An abrupt crash
+before the normal checkpoint, or a server commit delayed beyond the test windows,
+is not established to be free of temporary orphans.
+
+Connection errors now use the same per-file queue retention and failure budget
+as transient server errors. One broken GET no longer aborts the remaining batch;
+a wider outage still stops scheduling rather than flooding the link. Transport
+messages are sanitized, with only method and relative path exposed. Pause releases
+a hung response immediately, even though Obsidian cannot abort the underlying I/O.
+Ordinary unchanged polls retain one request, zero local reads and zero state writes.
+
+The separate [100,000-note move report](../artifacts/stress-moves-0.1.14.json)
+retains four requests and zero GETs for an intact whole-tree move per client.
+[Real NAS integration](../artifacts/live-network-0.1.14.json) and
+[desktop Obsidian](../artifacts/obsidian-network.json) validate the changed paths
+separately. The loopback fixture measures client behavior under injected delays;
+its timings and aggregate memory are not NAS capacity or per-phone measurements.
+The NAS's observed non-atomic DELETE limitation is documented in [TESTING.md](TESTING.md#delete-precondition-limitation-observed-in-0114).
+
 ## Complex NAS moves and offline restarts in 0.1.13
 
 The new move workload uses **100,000 MD/TXT notes, six independent clients,

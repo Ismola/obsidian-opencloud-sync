@@ -164,8 +164,8 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
-    (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
+    report_name='obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
 discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
@@ -481,6 +481,11 @@ else:
         other=move_paths[1].replace('move-source/','move-target/')
         evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath('+json.dumps(edited)+'),"Offline edit follows moved identity\\n");await app.plugins.plugins["opencloud-sync"].writeQueue;return true;})()')
         assert remote('PUT',other,b'NAS edit before second move\n').status_code in (201,204)
+        if os.environ.get('OCS_NETWORK_FIXTURE'):
+            deleted=move_paths[2].replace('move-source/','move-target/')
+            deleted_conflict=move_paths[3].replace('move-source/','move-target/')
+            evaluate('(async()=>{for(const path of '+json.dumps([deleted,deleted_conflict])+'){await app.fileManager.trashFile(app.vault.getAbstractFileByPath(path));}await app.plugins.plugins["opencloud-sync"].writeQueue;return true;})()')
+            assert remote('PUT',deleted_conflict,b'NAS edit against offline deletion\n').status_code in (201,204)
         assert remote('MOVE','move-target',headers={'Destination':REMOTE+'/move-final','Overwrite':'F'}).status_code in (201,204)
         evaluate('(async()=>{await app.plugins.disablePlugin("opencloud-sync");await app.plugins.enablePlugin("opencloud-sync");return true;})()')
         wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine'))
@@ -492,6 +497,19 @@ else:
         assert not (VAULT/'move-target').exists()
         assert remote('PROPFIND','move-target',headers={'Depth':'0'}).status_code==404
         assert (VAULT/other.replace('move-target/','move-final/')).read_bytes()==b'NAS edit before second move\n'
+        if os.environ.get('OCS_NETWORK_FIXTURE'):
+            final_deleted=deleted.replace('move-target/','move-final/')
+            final_conflict=deleted_conflict.replace('move-target/','move-final/')
+            assert remote('GET',final_deleted).status_code==404
+            assert not (VAULT/final_deleted).exists()
+            wait_for(lambda:evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts['+json.dumps(final_conflict)+']'))
+            evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+            wait_for(lambda:evaluate('!!document.querySelector(".ocs-conflict")'))
+            assert evaluate('document.querySelector(".ocs-conflict").textContent.includes("This device deleted")')
+            evaluate('(()=>{const row=[...document.querySelectorAll(".ocs-conflict")].find(row=>row.querySelector("strong").textContent==='+json.dumps(final_conflict)+');[...row.querySelectorAll("button")].find(button=>button.textContent==="Use local").click();return true;})()')
+            wait_for(lambda:remote('GET',final_conflict).status_code==404)
+            wait_for(lambda:evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length===0'))
+            record('offline_deletion_follows_moved_note_and_use_local_applies_conflicting_deletion',passed=True)
         assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==0
         record('offline_edit_follows_second_nas_move_after_plugin_reload_without_recreating_old_folder',time.monotonic()-start,passed=True)
 

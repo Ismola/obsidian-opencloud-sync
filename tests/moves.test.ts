@@ -202,3 +202,17 @@ test('a deleted local note never authorizes deleting a replacement resource with
   f.local.files.delete('note.md');f.engine.mark('note.md');f.remote.remove('note.md');f.remote.set('note.md','replacement');f.remote.tags.set('note.md',tag);
   await ok(f.engine);assert.equal(decode(f.remote.files.get('note.md')!),'replacement');assert.ok(f.engine.state.conflicts['note.md']);
 });
+
+test('an offline deletion follows its unchanged resource after a NAS folder move and restart',async()=>{
+  const f=fixture();f.remote.set('source/note.md','original');await ok(f.engine);
+  f.local.files.delete('source/note.md');f.engine.mark('source/note.md');await f.engine.checkpoint();f.engine.stop();
+  f.remote.moveFolder('source','target');const restarted=f.make(f.saved);await ok(restarted);
+  assert.equal(f.remote.files.has('target/note.md'),false);assert.equal(f.local.files.has('target/note.md'),false);assert.deepEqual(restarted.state.conflicts,{});
+});
+
+test('an offline deletion colliding with a moved remote content edit preserves a conflict at the new location',async()=>{
+  const f=fixture();f.remote.set('source/note.md','original');await ok(f.engine);
+  f.local.files.delete('source/note.md');f.engine.mark('source/note.md');f.remote.moveFolder('source','target');f.remote.set('target/note.md','remote edit');await ok(f.engine);
+  const conflict=f.engine.state.conflicts['target/note.md'];assert.ok(conflict);assert.equal(f.local.text(conflict.copyPath),'remote edit');assert.equal(decode(f.remote.files.get('target/note.md')!),'remote edit');
+  await f.engine.resolve('target/note.md','local');assert.equal(f.remote.files.has('target/note.md'),false);
+});

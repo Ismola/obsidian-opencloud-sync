@@ -1,0 +1,100 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.14",
+  "bundleSha256": "3473932de62277d26fdd248fdfc84c9384c91161d8937201c5508e5c54bb9ba4",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 7016
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 2758
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 2968
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 2464
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3413
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2828
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "obsidian_deletion_sends_normal_webdav_delete",
+      "plugin_trash_copy": false,
+      "opencloud_manages_retention": true,
+      "elapsedMs": 3167
+    },
+    {
+      "name": "nas_deletion_propagates_to_obsidian_trash",
+      "passed": true
+    },
+    {
+      "name": "nas_move_of_120_nested_notes_preserves_obsidian_file_objects_without_gets",
+      "notes": 120,
+      "folderDepth": 5,
+      "downloads": 0,
+      "passed": true,
+      "elapsedMs": 4113
+    },
+    {
+      "name": "offline_deletion_follows_moved_note_and_use_local_applies_conflicting_deletion",
+      "passed": true
+    },
+    {
+      "name": "offline_edit_follows_second_nas_move_after_plugin_reload_without_recreating_old_folder",
+      "passed": true,
+      "elapsedMs": 7000
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 71.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "$kind": "collection",
+  "name": "DELETE precondition support - strict diagnostic",
+  "auth": {
+    "type": "basic",
+    "credentials": {
+      "username": "{{auth_user}}",
+      "password": "{{auth_password}}"
+    }
+  }
+}

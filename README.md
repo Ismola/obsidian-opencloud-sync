@@ -196,6 +196,12 @@ caches. A moved ancestor is rechecked before recreating a missing upload folder,
 so offline uploads do not remain stuck trying to create a child of a missing
 parent. Persistent server errors remain visible and retry automatically.
 
+The configured NAS was observed to ignore `If-Match` on DELETE. The plugin checks
+the current ETag immediately before deletion and never blindly repeats an uncertain
+delete, but that server cannot guarantee an atomic version-conditional deletion.
+The diagnostic and its intentionally failing assertions are recorded in
+[TESTING.md](docs/TESTING.md#delete-precondition-limitation-observed-in-0114).
+
 The plugin does not provide end-to-end encryption or automatic trash retention.
 Keep independent backups before enabling deletion propagation.
 
@@ -217,6 +223,11 @@ and maximum concurrent operations **4**. These can be changed in settings.
   instead of four. Local edit events still force hashing even if metadata matches.
 - Folder creation is shared between concurrent workers. Server cooldowns are
   shared too; Pause interrupts retry waits immediately.
+- Disconnects, timed-out requests and truncated downloads retain only the affected
+  jobs while healthy transfers continue, with a bounded outage budget. Pending
+  local deletions also follow remote moves; concurrent content edits stay conflicts.
+- Interrupted creation uploads track their own temporary files for version-checked
+  cleanup after reconnect/restart, without scanning other clients' staging files.
 - HTTP 429/5xx responses automatically lower actual request concurrency. One
   failed file stays queued while others continue; widespread failures slow down
   retries. Errors show the method, relative path and request ID when available.

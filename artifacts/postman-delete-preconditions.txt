@@ -1,0 +1,55 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+DELETE precondition support - strict diagnostic
+
+Root reject-stale-delete
+
+  DELETE https://cloud.example.com/test/remote.txt [204 No Content, 912 B, 1430 ms]
+  1. DELETE rejects a stale validator
+
+Root verify-stale-delete-preserves-content
+
+  GET https://cloud.example.com/test/remote.txt [404 Not Found, 895 B, 361 ms]
+  2. Rejected DELETE preserves file
+  3. Rejected DELETE preserves bytes
+
+---------------------------------------------------------------------------
+|                         |              executed |                failed |
+--------------------------+-----------------------+------------------------
+|              iterations |                     1 |                     0 |
+--------------------------+-----------------------+------------------------
+|                requests |                     2 |                     0 |
+--------------------------+-----------------------+------------------------
+|            test-scripts |                     2 |                     0 |
+--------------------------+-----------------------+------------------------
+|      prerequest-scripts |                     0 |                     0 |
+--------------------------+-----------------------+------------------------
+|              assertions |                     3 |                     3 |
+---------------------------------------------------------------------------
+| total run duration: 1959 ms                                             |
+---------------------------------------------------------------------------
+| total data received: 0 B (approx)                                       |
+---------------------------------------------------------------------------
+| average response time: 896 ms [min: 361 ms, max: 1430 ms, s.d.: 534 ms] |
+---------------------------------------------------------------------------
+
+  #  failure         detail
+
+ 1.  AssertionError  DELETE rejects a stale validator
+                     expected response to have status code 412 but got 204
+                     at assertion:0 in test-script
+                     inside "reject-stale-delete"
+
+ 2.  AssertionError  Rejected DELETE preserves file
+                     expected response to have status code 200 but got 404
+                     at assertion:0 in test-script
+                     inside "verify-stale-delete-preserves-content"
+
+ 3.  AssertionError  Rejected DELETE preserves bytes
+                     expected '' to equal 'TXT fixture\n'
+                     at assertion:1 in test-script
+                     inside "verify-stale-delete-preserves-content"

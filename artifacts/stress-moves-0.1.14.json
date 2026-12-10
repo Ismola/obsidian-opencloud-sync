@@ -1,0 +1,919 @@
+{
+  "version": "0.1.14",
+  "notes": 100000,
+  "clients": 6,
+  "ignored": 20000,
+  "folders": 5935,
+  "concurrentDiscoveryMoves": 12,
+  "concurrentRemoteEdits": 60,
+  "projectMoves": 12,
+  "offlineConflictsPreserved": 4,
+  "results": [
+    {
+      "name": "initial_complex_vault",
+      "elapsedMs": 58893,
+      "cycles": 1,
+      "requests": [
+        105752,
+        105752,
+        105752,
+        105752,
+        105752,
+        105752
+      ],
+      "downloads": [
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http412": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "http404": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "warm_idle",
+      "elapsedMs": 392,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "move_every_note_and_folder",
+      "elapsedMs": 28800,
+      "cycles": 1,
+      "requests": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "mass_move_while_one_client_is_offline",
+      "elapsedMs": 29218,
+      "cycles": 1,
+      "requests": [
+        9,
+        9,
+        9,
+        9,
+        9,
+        0
+      ],
+      "downloads": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        0
+      ],
+      "moves": [
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "restart_and_reconnect_after_mass_move",
+      "elapsedMs": 6017,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        38
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        4
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        100000
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "converge_new_locations",
+      "elapsedMs": 8007,
+      "cycles": 1,
+      "requests": [
+        36,
+        36,
+        36,
+        36,
+        36,
+        8
+      ],
+      "downloads": [
+        28,
+        28,
+        28,
+        28,
+        28,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "repeat_project_move_0",
+      "elapsedMs": 6422,
+      "cycles": 1,
+      "requests": [
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_1",
+      "elapsedMs": 6309,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_2",
+      "elapsedMs": 6466,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_3",
+      "elapsedMs": 6524,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_4",
+      "elapsedMs": 6064,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_5",
+      "elapsedMs": 6370,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_6",
+      "elapsedMs": 6508,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_7",
+      "elapsedMs": 5919,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_8",
+      "elapsedMs": 5894,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_9",
+      "elapsedMs": 6033,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_10",
+      "elapsedMs": 5587,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "repeat_project_move_11",
+      "elapsedMs": 5889,
+      "cycles": 1,
+      "requests": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        510,
+        510,
+        510,
+        510,
+        510,
+        510
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "twelve_moves_during_active_discovery_and_downloads",
+      "elapsedMs": 7088,
+      "cycles": 1,
+      "requests": [
+        2142,
+        2236,
+        2137,
+        2153,
+        2105,
+        2108
+      ],
+      "downloads": [
+        1879,
+        1923,
+        1878,
+        1881,
+        1853,
+        1849
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http412": [
+        23,
+        12,
+        19,
+        32,
+        42,
+        49
+      ],
+      "http404": [
+        60,
+        180,
+        60,
+        60,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "final_warm_idle",
+      "elapsedMs": 329,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http412": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "http404": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "peakRssMiB": 3660,
+  "passed": true,
+  "limitations": [
+    "Indexed synthetic HTTP and vaults; not NAS capacity or physical mobile testing.",
+    "All fixtures have deterministic synthetic paths and note contents."
+  ]
+}

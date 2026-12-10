@@ -29,6 +29,16 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   propagating deletions, so offline edits cannot recreate old moved branches.
 - Retry ETag conflicts per file; never discard unrelated caches or let one hot
   file block the entire batch. Preserve deferred jobs across restarts.
+- Transport disconnects, truncated bodies and timeouts use sanitized typed
+  connection errors. Retain and rotate per-file failures like 5xx; do not retry
+  uncertain writes blindly. Listing failures remain non-authoritative.
+- Track only this client's allocated UUID staging paths for bounded cleanup.
+  Preserve failed cleanup across normal restarts, never scan/purge shared staging,
+  and never run this write housekeeping during read-only NAS recovery. An unchanged
+  failed cleanup must not trigger a whole-cache write every poll.
+- A queued local deletion follows a moved resource ID. Unchanged contents may be
+  deleted at the new path; edited contents require a conflict. Local choice can
+  apply that deletion only with propagation enabled and a two-way rule.
 - Isolate per-file HTTP 429/5xx errors, reduce actual HTTP concurrency after
   overload, share cooldowns and bound failures per cycle. Keep listing failures
   non-authoritative. Never blindly retry MOVE or DELETE after uncertain commits.
@@ -120,3 +130,21 @@ PROPFIND inventory and writes actual names only to ignored `.private/` files.
 `MOVE_SEED_ONLY=1 npm run test:moves:live` creates anonymous synthetic copies of
 that shape in a unique hidden test folder; `npm run test:moves:live` tests and
 removes that fixture. Never publish actual NAS paths or contents.
+
+## Mixed network workload
+
+`npm run test:network` primes 50,000 synthetic notes without link delays, then
+runs eight independent engines over loopback HTTP with per-client latency,
+byte-rate delays, offline windows, response loss before/after commits, truncated
+bodies, 429/503, local/remote moves, creates, and subtree deletions. Assert all
+injections ran, all final contents match, and warm polls read/write no local
+notes/cache. CI uses 4,000 notes, 240 batch mutations and time scale 0.03.
+`npm run test:network:live` runs a separate small hidden NAS fixture and deletes
+it in finally; injected connection errors are not NAS failures.
+
+The configured NAS was observed to ignore DELETE If-Match (December 2026).
+`npm run test:delete-preconditions` is a strict diagnostic that currently exits
+nonzero and preserves the evidence; it is not a required passing CI test.
+Keep normal DELETE per the user's instruction, fresh preflight validators and
+no blind retries, but never claim atomic conditional deletion on this server.
+See docs/NETWORK-SIMULATION.context.yaml and docs/TESTING.md.

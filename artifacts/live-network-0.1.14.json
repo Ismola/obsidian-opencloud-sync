@@ -1,0 +1,109 @@
+{
+  "version": "0.1.14",
+  "notes": 96,
+  "newNotes": 16,
+  "clients": 3,
+  "results": [
+    {
+      "name": "initial_three_real_nas_clients",
+      "elapsedMs": 29210,
+      "cycles": 1,
+      "requests": [
+        159,
+        157,
+        157
+      ],
+      "pending": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "reconnect_cleans_own_stage_and_finishes_healthy_transfers",
+      "elapsedMs": 29786,
+      "cycles": 2,
+      "requests": [
+        13,
+        20,
+        0
+      ],
+      "pending": [
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "name": "offline_edit_and_deletion_follow_remote_folder_move",
+      "elapsedMs": 20787,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        30
+      ],
+      "pending": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "resolve_conflicting_deletion_then_converge",
+      "elapsedMs": 7995,
+      "cycles": 1,
+      "requests": [
+        19,
+        19,
+        16
+      ],
+      "pending": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "final_warm_idle",
+      "elapsedMs": 512,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "pending": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "injectedConnectionFaults": {
+    "accepted_put_response_lost": 1,
+    "cleanup_interrupted": 1,
+    "download_response_lost": 1
+  },
+  "actualNasStatuses": {
+    "PROPFIND 207": 264,
+    "MKCOL 201": 52,
+    "PUT 201": 119,
+    "MKCOL 405": 5,
+    "PUT 412": 3,
+    "MOVE 412": 3,
+    "DELETE 204": 9,
+    "GET 200": 327,
+    "PUT 204": 2,
+    "MOVE 201": 17,
+    "PROPFIND 404": 25
+  },
+  "maximumConcurrentRequests": 12,
+  "elapsedMs": 138748,
+  "passed": true,
+  "limitations": [
+    "Actual NAS HTTP with independent in-memory vaults, not mobile hardware.",
+    "Connection loss and extra 0/20/40 ms client latency are deliberately injected, not observed NAS faults.",
+    "All mutations are confined to a unique hidden synthetic fixture."
+  ]
+}

@@ -33,6 +33,7 @@ export interface State {
   conflictCleanupVersion?:1; resolvedCopies?:string[];
   pendingPaths?:string[];
   pendingFolders?:string[];
+  staging?:string[];
   managedFolders?:string[];
   recovery?:{stage:'discovering'|'restoring';startedAt:number};
   lastRecovery?:{completedAt:number};

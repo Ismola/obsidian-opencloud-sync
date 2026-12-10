@@ -1,6 +1,6 @@
 {
   "name": "obsidian-opencloud-sync",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "An Obsidian plugin for efficient, selective synchronization with OpenCloud.",
   "type": "module",
@@ -16,7 +16,10 @@
     "test:moves": "node --import tsx scripts/stress-moves.ts",
     "test:moves:live": "node --import tsx scripts/live-moves.ts",
     "test:api:moves": "node scripts/api-moves.mjs",
-    "test:nas-layout": "node --import tsx scripts/nas-layout.ts"
+    "test:nas-layout": "node --import tsx scripts/nas-layout.ts",
+    "test:network": "node --import tsx scripts/stress-network.ts",
+    "test:network:live": "node --import tsx scripts/live-network.ts",
+    "test:delete-preconditions": "node scripts/api-delete-preconditions.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

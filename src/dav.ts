@@ -22,6 +22,13 @@ export class DavError extends Error {
   }
   get transient():boolean{return !this.metadataInvalid&&(this.status===429||(this.status>=500&&this.status<600));}
 }
+export class DavConnectionError extends DavError {
+  constructor(method:string,path:string,timeout=false){
+    super(0,method,path);
+    this.message=(timeout?'OpenCloud did not respond within 30 seconds.':'OpenCloud connection was interrupted.')+' '+method+' /'+path;
+  }
+  override get transient():boolean{return true;}
+}
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
   private auth: string; private ensured=new Set<string>();
@@ -30,7 +37,7 @@ export class DavClient {
   private inFlight=0;private waiters=new Set<()=>void>();
   private parallelism:number;private recoverAt=0;private successes=0;
   private cancellation=new AbortController();
-  constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{}) {
+  constructor(readonly settings:Settings, password:string, private transport:Transport, private tick:()=>void=()=>{},private stages:string[]=[]) {
     this.parallelism=Math.max(1,settings.concurrency);
     const origin=new URL(settings.url);
     if(origin.protocol!=='https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))throw new Error('Use HTTPS for your OpenCloud server.');
@@ -48,6 +55,21 @@ export class DavClient {
     return new DavError(response.status,method,path,/^[a-zA-Z0-9_./:-]{1,128}$/.test(id)?id:'',missingParentMetadata(response));
   }
   stop():void {this.cancellation.abort();}
+  get pendingStages():number{return this.stages.length;}
+  private forgetStage(path:string):void {const index=this.stages.indexOf(path);if(index>=0)this.stages.splice(index,1);}
+  private async cleanStage(path:string):Promise<void> {
+    // Only UUIDs allocated by this client are tracked. Never enumerate or purge
+    // the shared staging directory: another client may be uploading there.
+    if(!/^\.opencloud-sync\/staging\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(path)){this.forgetStage(path);return;}
+    const metadata=await this.stat(path);
+    if(metadata&&!metadata.directory)await this.remove(path,metadata.etag);
+    this.forgetStage(path);
+  }
+  async cleanupStages():Promise<boolean> {
+    const before=this.stages.length;
+    for(const path of this.stages.slice(0,8))try{await this.cleanStage(path);}catch(error){if(error instanceof SyncStoppedError)throw error;break;}
+    return this.stages.length!==before;
+  }
   private async wait(ms:number):Promise<void> {
     if(this.cancellation.signal.aborted)throw new SyncStoppedError();
     if(ms<=0)return;
@@ -75,13 +97,14 @@ export class DavClient {
     const signal=this.cancellation.signal;
     if(signal.aborted)return Promise.reject(new SyncStoppedError());
     let cancel=()=>{};let timer:ReturnType<typeof globalThis.setTimeout>|undefined;
+    const path=decodeURIComponent(new URL(request.url).pathname.slice(new URL(this.root).pathname.length)).replace(/^\/+/,'');
     try {return await new Promise<TransferResponse>((resolve,reject)=>{
       cancel=()=>reject(new SyncStoppedError());
-      timer=globalThis.setTimeout(()=>reject(new Error('OpenCloud did not respond within 30 seconds. Pause and retry when the connection is available.')),30000);
+      timer=globalThis.setTimeout(()=>reject(new DavConnectionError(request.method,path,true)),30000);
       signal.addEventListener('abort',cancel,{once:true});
       // Obsidian requestUrl has no abort API. Ignore an in-flight response after
       // cancellation, release the engine immediately, and start no more work.
-      void this.transport(request).then(resolve,reject);
+      void Promise.resolve().then(()=>{if(signal.aborted)throw new SyncStoppedError();return this.transport(request);}).then(resolve,error=>reject(error instanceof SyncStoppedError?error:new DavConnectionError(request.method,path)));
     });} finally {if(timer!==undefined)globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);}
   }
   async request(method:string,path:string,headers:Record<string,string>={},body?:string|ArrayBuffer):Promise<TransferResponse> {
@@ -206,14 +229,17 @@ export class DavClient {
       // Overwrite: F, which atomically refuses an already-created target.
       await this.ensureDirectory(INTERNAL+'/staging');
       const staging=INTERNAL+'/staging/'+crypto.randomUUID();
-      const put=await this.request('PUT',staging,{'Content-Type':'application/octet-stream'},arrayBuffer(data));
-      if(![200,201,204].includes(put.status))throw this.failure(put,'PUT',path);
-      const moved=await this.request('MOVE',staging,{Destination:this.url(path),Overwrite:'F'});
-      if(![201,204].includes(moved.status)) {
-        await this.request('DELETE',staging).catch(()=>undefined);
-        throw this.failure(moved,'MOVE',path);
+      this.stages.push(staging);
+      try {
+        const put=await this.request('PUT',staging,{'Content-Type':'application/octet-stream'},arrayBuffer(data));
+        if(![201,204].includes(put.status))throw this.failure(put,'PUT',path);
+        const moved=await this.request('MOVE',staging,{Destination:this.url(path),Overwrite:'F'});
+        if(![201,204].includes(moved.status))throw this.failure(moved,'MOVE',path);
+        this.forgetStage(staging);
+        if(moved.headers.etag&&/^"[^"\r\n]*"$/.test(moved.headers.etag))return {path,etag:moved.headers.etag,directory:false,size:data.length};
+      } finally {
+        if(this.stages.includes(staging)&&!this.cancellation.signal.aborted)await this.cleanStage(staging).catch(()=>undefined);
       }
-      if(moved.headers.etag&&/^"[^"\r\n]*"$/.test(moved.headers.etag))return {path,etag:moved.headers.etag,directory:false,size:data.length};
     }
     // A stat after PUT/MOVE can already describe another client's later edit.
     // Without a validator on the write response, verify bytes under that ETag

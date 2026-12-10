@@ -1,0 +1,14 @@
+{
+  "$kind": "http-request",
+  "order": 7600,
+  "method": "GET",
+  "url": "{{test_url}}/remote.txt",
+  "headers": {},
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Rejected DELETE preserves file',()=>pm.response.to.have.status(200));pm.test('Rejected DELETE preserves bytes',()=>pm.expect(pm.response.text()).to.equal('TXT fixture\\n'));"
+    }
+  ]
+}
