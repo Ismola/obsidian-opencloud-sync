@@ -1,9 +1,72 @@
 # Validation and observed performance
 
-Tested on **8–9 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
+Tested on **8–10 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
 and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricted
-to new subfolders of a dedicated development-test prefix. No production vault
-was copied, modified, or benchmarked.
+to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory reads production directory metadata only. Production names
+stay in an ignored private file; all benchmark paths and contents are synthetic.
+No original note was modified or moved.
+
+## Moves, stale validators and offline clients in 0.1.13
+
+**179 automated tests** pass, including 23 focused move regressions. They cover
+stale conditional GET validators across restarts, GET 404 during moves, renamed
+conflicts, initial import conflicts without baselines, existing local destinations,
+resource replacement with reused ETags, rules at the destination, failed parent
+and individual-file probes, partial traversal, and bounded root revalidation.
+A restarted client with offline edits must not create old moved directories or
+stat every deferred file in every directory batch. A move between completed
+discovery and a conditional PUT is tested separately.
+
+The read-only production inventory found **1,197 MD/TXT notes, 3,254 folders and
+16,045 other files**, with notes up to **14 folder levels** deep. Actual paths and
+sizes stay in `.private/nas-layout.json`, mode 600. The public
+[inventory report](../artifacts/nas-layout.json) contains aggregate counts only.
+No note contents were read by this inventory.
+
+The isolated live workload copies that distribution using anonymous names and
+synthetic contents: **1,197 notes, 727 selected/ancestor folders, 15 levels,
+100 ignored images and three independent clients**. It moves the entire tree
+twice, keeps one client offline with edits, restarts it, converges the changes,
+and renames 180 notes while all clients discover changes. An intact whole-tree
+move takes **four requests per client and zero GETs**. The fixture is restored
+and deleted in `finally`; original notes are untouched. These use real NAS HTTP
+with in-memory local vaults. See [live report](../artifacts/live-moves-0.1.13.json).
+
+The saved Postman move collection passes **16 requests and 40 assertions** against
+a separate hidden fixture. It verifies old-path absence, conditional GET bytes,
+Unicode renames, ancestor moves and restoration. Resource IDs remain stable
+across all tested moves. The collection is linted and runs locally with
+`--no-report-events`; credentials and row files are never published. See
+[the saved collection](../postman/collections/opencloud-moves) and
+[sanitized output](../artifacts/postman-moves.txt).
+
+Actual **Obsidian 1.15.1 on Linux** verifies a populated 120-note nested folder
+move with **zero GETs**, preserving each existing `TFile` object. A second move
+with offline local edits and a different NAS edit survives plugin reload and
+converges at the new paths without recreating the old parent. Existing folder
+cleanup, hidden-file preservation, new offline-note uploads, small persistent
+queues, MD/TXT transfers and upload-only embedded images are rerun. A narrow
+390-pixel layout checks controls, spacing and screen-awake placement.
+Report: [obsidian-moves.json](../artifacts/obsidian-moves.json). Screenshots are
+desktop/narrow-layout observations, not Android/iOS hardware tests.
+
+Reproduce (credentials remain in ignored `.env`):
+
+```sh
+npm run test:api:moves
+NAS_LAYOUT_FOLDERS=4000 npm run test:nas-layout
+MOVE_SEED_ONLY=1 npm run test:moves:live
+npm run test:moves:live
+npm run test:moves
+npm run build
+DISPLAY=:0 OCS_MOVE_FIXTURE=1 OCS_FOLDER_FIXTURE=1 OCS_OFFLINE_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 /path/to/python scripts/obsidian-live.py
+```
+
+The live move test requires the preceding private inventory and seed step. The
+seed step intentionally leaves only its uniquely named fixture for the test to
+consume; failed seeding removes it. The Obsidian harness uses a separate vault
+and profile and removes its hidden NAS fixture at exit. The default synthetic
+move workload uses 100,000 notes and six clients; CI uses 4,000 and three.
 
 ## Local reset and stale conflicts in 0.1.12
 

@@ -7,7 +7,7 @@ export const decode=(s:Uint8Array):string=>new TextDecoder().decode(s);
 export const settings=():Settings=>({...structuredClone(DEFAULTS),enabled:true,url:'https://test.example.com',spaceId:'storage$space',username:'test-user',remotePath:'/Test',secretName:'fake-test-secret'});
 export class MemoryVault implements LocalVault {
   files=new Map<string,{data:Uint8Array;mtime:number;embedded:boolean}>();reads=0;writes=0;clock=1;
-  dirs=new Set<string>();
+  dirs=new Set<string>();moves=0;
   set(path:string,body:string|Uint8Array,embedded=false):void {let parent=path;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));this.dirs.add(parent);}this.files.set(path,{data:typeof body==='string'?encode(body):body.slice(),mtime:++this.clock,embedded});}
   list():LocalEntry[]{return [...this.files].map(([path,e])=>({path,mtime:e.mtime,size:e.data.length,embedded:e.embedded}));}
   async stat(path:string):Promise<LocalEntry|null>{const e=this.files.get(path);return e?{path,mtime:e.mtime,size:e.data.length,embedded:e.embedded}:null;}
@@ -20,6 +20,7 @@ export class MemoryVault implements LocalVault {
   }
   async trash(path:string):Promise<void>{this.files.delete(path);}
   async remove(path:string,expected:Uint8Array):Promise<void>{if(!bytesEqual(await this.read(path),expected))throw new Error('Local file changed');this.files.delete(path);}
+  async move(from:string,to:string,expected:Uint8Array):Promise<void>{if(this.files.has(to)||!bytesEqual(await this.read(from),expected))throw Error('Local move changed');const file=this.files.get(from)!;this.set(to,file.data,file.embedded);this.files.delete(from);this.moves++;}
   async removeEmptyFolder(path:string):Promise<boolean>{
     if(this.files.has(path)||[...this.files.keys(),...this.dirs].some(p=>p.startsWith(path+'/')))return false;
     this.dirs.delete(path);return true;
@@ -35,15 +36,16 @@ export class MemoryVault implements LocalVault {
 }
 const xml=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 export class MemoryDav {
+  ids=new Map<string,string>();private identity=0;
   files=new Map<string,Uint8Array>();dirs=new Set(['']);tags=new Map([['','"0"']]);clock=0;
   calls:{method:string;path:string;depth?:string}[]=[];
   failPath:string|null=null;malformed=false;ignorePutCondition=false;ignoreMoveCondition=false;
   afterGet:((path:string)=>void)|null=null;
   root='https://test.example.com/remote.php/dav/spaces/storage%24space/Test/';
   touch(path:string):void {const value='"'+(++this.clock)+'"';this.tags.set(path,value);let p=path;while(p.includes('/')){p=p.slice(0,p.lastIndexOf('/'));this.tags.set(p,value);}this.tags.set('',value);}
-  mkdir(path:string):void {let current='';for(const part of path.split('/').filter(Boolean)){current=current?current+'/'+part:part;this.dirs.add(current);if(!this.tags.has(current))this.touch(current);}}
-  set(path:string,body:string|Uint8Array):void{this.mkdir(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');this.files.set(path,typeof body==='string'?encode(body):body.slice());this.touch(path);}
-  remove(path:string):void{this.files.delete(path);this.touch(path);this.tags.delete(path);}
+  mkdir(path:string):void {let current='';for(const part of path.split('/').filter(Boolean)){current=current?current+'/'+part:part;this.dirs.add(current);if(!this.ids.has(current))this.ids.set(current,'resource-'+(++this.identity));if(!this.tags.has(current))this.touch(current);}}
+  set(path:string,body:string|Uint8Array):void{if(!this.ids.has(path))this.ids.set(path,'resource-'+(++this.identity));this.mkdir(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');this.files.set(path,typeof body==='string'?encode(body):body.slice());this.touch(path);}
+  remove(path:string):void{this.ids.delete(path);this.files.delete(path);this.touch(path);this.tags.delete(path);}
   reset():void{this.calls=[];}
   private response(status:number,data:string|Uint8Array='',headers:Record<string,string>={}):TransferResponse {
     const b=typeof data==='string'?encode(data):data;return {status,headers,data:b.slice().buffer as ArrayBuffer};
@@ -59,7 +61,7 @@ export class MemoryDav {
       if(this.malformed)return this.response(207,'<not-xml');
       const paths=[path];
       if(request.headers.Depth==='1')for(const candidate of [...this.dirs,...this.files.keys()])if(candidate!==path&&(candidate.includes('/')?candidate.slice(0,candidate.lastIndexOf('/')):'')===path)paths.push(candidate);
-      return this.response(207,'<d:multistatus xmlns:d="DAV:">'+paths.map(p=>'<d:response><d:href>'+this.root+p.split('/').map(encodeURIComponent).join('/')+'</d:href><d:propstat><d:prop><d:getetag>'+xml(this.tags.get(p)??'"0"')+'</d:getetag><d:resourcetype>'+(this.dirs.has(p)?'<d:collection/>':'')+'</d:resourcetype><d:getcontentlength>'+(this.files.get(p)?.length??0)+'</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').join('')+'</d:multistatus>');
+      return this.response(207,'<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'+paths.map(p=>'<d:response><d:href>'+this.root+p.split('/').map(encodeURIComponent).join('/')+'</d:href><d:propstat><d:prop><d:getetag>'+xml(this.tags.get(p)??'"0"')+'</d:getetag><d:resourcetype>'+(this.dirs.has(p)?'<d:collection/>':'')+'</d:resourcetype><d:getcontentlength>'+(this.files.get(p)?.length??0)+'</d:getcontentlength>'+ (this.ids.has(p)?'<oc:fileid>'+xml(this.ids.get(p)!)+'</oc:fileid>':'')+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').join('')+'</d:multistatus>');
     }
     if(method==='MKCOL'){if(exists)return this.response(405);this.mkdir(path);return this.response(201);}
     if(method==='PUT') {
@@ -75,7 +77,7 @@ export class MemoryDav {
       if(!exists)return this.response(404);
       const dest=relative(request.headers.Destination!);
       if(!this.ignoreMoveCondition&&request.headers.Overwrite==='F'&&(this.files.has(dest)||this.dirs.has(dest)))return this.response(412);
-      const data=this.files.get(path)!;this.remove(path);this.set(dest,data);return this.response(201,'',{etag:this.tags.get(dest)!});
+      const data=this.files.get(path)!,id=this.ids.get(path);this.remove(path);this.set(dest,data);if(id)this.ids.set(dest,id);return this.response(201,'',{etag:this.tags.get(dest)!});
     }
     if(method==='DELETE'){if(!exists)return this.response(404);this.remove(path);return this.response(204);}
     return this.response(405);

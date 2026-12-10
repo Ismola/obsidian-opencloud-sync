@@ -180,7 +180,7 @@ export default class OpenCloudSync extends Plugin {
     const state=progress.phase==='error'?'error':progress.phase==='paused'?'paused':progress.phase==='idle'?(progress.conflicts?`${progress.conflicts} conflicts`:'up to date'):progress.phase;
     this.status?.setText('OpenCloud: '+state);
     const event=progress.phase+':'+progress.current;
-    if(progress.current&&(progress.phase==='uploading'||progress.phase==='downloading')&&event!==this.lastEvent) {
+    if(progress.current&&(progress.phase==='uploading'||progress.phase==='downloading'||progress.phase==='moving')&&event!==this.lastEvent) {
       this.history.unshift({at:Date.now(),phase:progress.phase,path:progress.current});this.history=this.history.slice(0,30);this.lastEvent=event;
     }
     if(this.renderTimer===undefined)this.renderTimer=window.setTimeout(()=>{

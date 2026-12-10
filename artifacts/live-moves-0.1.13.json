@@ -1,0 +1,240 @@
+{
+  "version": "0.1.13",
+  "notes": 1197,
+  "folders": 727,
+  "maxDepth": 15,
+  "clients": 3,
+  "source": "anonymized NAS shape",
+  "originalPathsOrContentsPublished": false,
+  "maximumConcurrentRequests": 13,
+  "concurrentRenamePasses": 4,
+  "measurements": [
+    {
+      "name": "initial_three_clients",
+      "elapsedMs": 193458,
+      "cycles": 1,
+      "requests": [
+        1939,
+        1937,
+        1939
+      ],
+      "downloads": [
+        1197,
+        1197,
+        1197
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 2200,
+        "MKCOL 201": 2,
+        "MKCOL 405": 4,
+        "PUT 201": 6,
+        "PUT 412": 3,
+        "MOVE 412": 3,
+        "DELETE 204": 6,
+        "GET 200": 3591
+      }
+    },
+    {
+      "name": "warm_idle",
+      "elapsedMs": 298,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 3
+      }
+    },
+    {
+      "name": "move_entire_large_vault",
+      "elapsedMs": 2211,
+      "cycles": 1,
+      "requests": [
+        4,
+        4,
+        4
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        1197,
+        1197,
+        1197
+      ],
+      "http": {
+        "PROPFIND 207": 9,
+        "PROPFIND 404": 3
+      }
+    },
+    {
+      "name": "warm_after_move",
+      "elapsedMs": 344,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 3
+      }
+    },
+    {
+      "name": "move_again_while_one_client_is_offline",
+      "elapsedMs": 3827,
+      "cycles": 1,
+      "requests": [
+        4,
+        4,
+        0
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        1197,
+        1197,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 6,
+        "PROPFIND 404": 2
+      }
+    },
+    {
+      "name": "offline_restart_and_reconnect_after_move",
+      "elapsedMs": 8262,
+      "cycles": 2,
+      "requests": [
+        23,
+        24,
+        31
+      ],
+      "downloads": [
+        10,
+        10,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 41,
+        "PROPFIND 404": 1,
+        "MKCOL 405": 6,
+        "PUT 204": 10,
+        "GET 200": 20
+      }
+    },
+    {
+      "name": "converge_offline_edits",
+      "elapsedMs": 384,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 3
+      }
+    },
+    {
+      "name": "settle_after_180_concurrent_note_renames",
+      "elapsedMs": 18862,
+      "cycles": 1,
+      "requests": [
+        185,
+        184,
+        182
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        180,
+        180,
+        180
+      ],
+      "http": {
+        "PROPFIND 207": 11,
+        "PROPFIND 404": 540
+      }
+    },
+    {
+      "name": "final_warm_idle",
+      "elapsedMs": 335,
+      "cycles": 1,
+      "requests": [
+        1,
+        1,
+        1
+      ],
+      "downloads": [
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0
+      ],
+      "http": {
+        "PROPFIND 207": 3
+      }
+    }
+  ],
+  "passed": true,
+  "limitations": [
+    "Real NAS HTTP and moves; clients use independent in-memory vaults rather than physical mobiles.",
+    "The directory shape is based on the NAS; all test names and note contents are synthetic.",
+    "Offline state is controlled per client; no HTTP response errors are injected."
+  ]
+}

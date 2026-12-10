@@ -1,0 +1,16 @@
+{
+  "$kind": "http-request",
+  "order": 16000,
+  "method": "GET",
+  "url": "{{test_url}}/source/deep/note.md",
+  "headers": {
+    "If-Match": "{{note_etag}}"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Moved file accepts metadata If-Match',()=>pm.response.to.have.status(200));pm.test('GET validator matches PROPFIND',()=>pm.expect(pm.response.headers.get('etag')).to.equal(pm.collectionVariables.get('note_etag')));pm.test('Move preserves file bytes',()=>pm.expect(pm.response.text()).to.equal('Move validator fixture\\n'));"
+    }
+  ]
+}

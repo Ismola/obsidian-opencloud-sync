@@ -1,5 +1,70 @@
 # Large vaults, concurrent clients and recovery
 
+## Complex NAS moves and offline restarts in 0.1.13
+
+The new move workload uses **100,000 MD/TXT notes, six independent clients,
+20,000 ignored assets, 5,740 initial folders and paths up to 11 folder levels**.
+It includes Unicode names, projects, journals, archives, frontmatter and links.
+It verifies two complete vault moves, a disconnected client with 32 offline
+edits, four real content conflicts, restart from persisted state, 12 repeated
+populated-project moves, and another 12 moves during 1,800 new-note downloads.
+Sixty remote edits race conditional GETs in that last stage, producing genuine
+simulated HTTP 412 responses. Clients converge without orphan notes; the four
+intended offline conflicts preserve both versions at their new locations.
+
+An intact 100,000-note tree move requires **four metadata requests and zero
+GETs per client**. It renames existing local notes instead of downloading the
+same contents again. A steady tree still uses **one request, zero local reads
+and zero persistence**, as checked by the separate 50,000-note regression.
+Resource IDs are optional: older caches and servers without them use guarded
+ordinary reconciliation until that metadata is available.
+
+The initial intensive run exposed an offline-restart bug: a client could attempt
+stale writes and create the former parent before completing discovery. That run
+made 15,282 requests when reconnecting. The regression now waits for complete
+move correlation and checks that the old branch is never recreated. Pending
+known files are filtered before scheduling workers, avoiding repeated disk stats
+for every partial traversal batch. Conditional updates do not create directories.
+
+Refreshed file validators now update cached directory children as well as the
+live map; changed membership marks ancestors dirty. This prevents a final cache
+merge or restart from restoring stale ETags and repeating 412s. A final root
+validator detects concurrent traversal changes, with two bounded restarts per
+cycle. Confirmed missing parents cover their descendants without one HTTP probe
+per former file. A GET 404 during a move uses the same bounded per-file refresh
+as 409/412, allowing unrelated work to continue. Failed absence probes preserve
+local contents and stay queued.
+
+OpenCloud documents [`oc:fileid` as a resource ID](https://docs.opencloud.eu/docs/dev/server/apis/http/webdav/).
+The saved live collection checks its stability across note, folder and ancestor
+moves. Cached subtrees are rebased only when both folder identity and ETag match;
+changed or dirty branches are listed normally and destination exclusions apply.
+An occupied local destination is never overwritten to complete a fast move.
+
+The separate real-NAS shape fixture has **1,197 notes, 727 folders, 15 levels and
+three clients**. Moving its intact tree takes **four requests per client, zero
+GETs and 2.21 seconds across all three clients** in the recorded run. Renaming
+180 individual notes while syncing also completes without downloading their
+contents. Initial import still takes 193 seconds over that connection: this
+optimization does not make first-time note transfer free. Original NAS notes
+were inventoried read-only; the test uses anonymous names and fake contents.
+
+Reports: [100,000-note move workload](../artifacts/stress-moves-0.1.13.json),
+[50,000-note regression including two concurrent resets](../artifacts/stress-0.1.13.json),
+[real NAS moves](../artifacts/live-moves-0.1.13.json), and
+[actual Obsidian checks](../artifacts/obsidian-moves.json).
+Synthetic timings run in one Node process with indexed HTTP and in-memory vaults;
+they do not measure NAS capacity or a phone's memory/scheduling. Aggregate RSS
+includes every vault, engine, fixture and snapshot clone. A 412 remains a valid
+version-protection response during active edits; bounded retries and eventual
+convergence are the required behavior, not suppressing conditions or overwriting
+concurrent edits.
+
+```sh
+npm run test:moves
+MOVE_STRESS_NOTES=4000 MOVE_STRESS_CLIENTS=3 MOVE_STRESS_REPORT=artifacts/stress-moves-ci.json npm run test:moves
+```
+
 ## Local reset and targeted conflict refresh in 0.1.12
 
 The complex **50,000-note / six-client / 20,000 ignored-file** synthetic workload

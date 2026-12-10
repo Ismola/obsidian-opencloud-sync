@@ -1,0 +1,131 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+OpenCloud move and download validators
+
+Root metadata-before
+
+  PROPFIND https://cloud.example.com/test/source/deep/note.md [207 Multi-Status, 1.79 KB, 1355 ms]
+  Pass  File metadata is readable
+  Pass  Strong file validator exists
+  Pass  Stable resource identifier exists
+
+Root read-before
+
+  GET https://cloud.example.com/test/source/deep/note.md [200 OK, 1.38 KB, 349 ms]
+  Pass  Moved file accepts metadata If-Match
+  Pass  GET validator matches PROPFIND
+  Pass  Move preserves file bytes
+
+Root move-populated-folder
+
+  MOVE https://cloud.example.com/test/source [201 Created, 1.15 KB, 498 ms]
+  Pass  Non-overwriting MOVE succeeds
+
+Root old-location-absent
+
+  GET https://cloud.example.com/test/source/deep/note.md [404 Not Found, 895 B, 291 ms]
+  Pass  Old path is absent after move
+
+Root metadata-after-folder-move
+
+  PROPFIND https://cloud.example.com/test/target/Moved%20folder/deep/note.md [207 Multi-Status, 1.81 KB, 298 ms]
+  Pass  File metadata is readable
+  Pass  Strong file validator exists
+  Pass  Stable resource identifier exists
+  Pass  MOVE preserves resource identity
+
+Root read-after-folder-move
+
+  GET https://cloud.example.com/test/target/Moved%20folder/deep/note.md [200 OK, 1.38 KB, 396 ms]
+  Pass  Moved file accepts metadata If-Match
+  Pass  GET validator matches PROPFIND
+  Pass  Move preserves file bytes
+
+Root rename-note-unicode
+
+  MOVE https://cloud.example.com/test/target/Moved%20folder/deep/note.md [201 Created, 1.14 KB, 399 ms]
+  Pass  Non-overwriting MOVE succeeds
+
+Root metadata-after-rename
+
+  PROPFIND https://cloud.example.com/test/target/Moved%20folder/deep/Nota%20%C3%B1%20%26%20espacios.md [207 Multi-Status, 1.84 KB, 314 ms]
+  Pass  File metadata is readable
+  Pass  Strong file validator exists
+  Pass  Stable resource identifier exists
+  Pass  MOVE preserves resource identity
+
+Root read-after-rename
+
+  GET https://cloud.example.com/test/target/Moved%20folder/deep/Nota%20%C3%B1%20%26%20espacios.md [200 OK, 1.41 KB, 382 ms]
+  Pass  Moved file accepts metadata If-Match
+  Pass  GET validator matches PROPFIND
+  Pass  Move preserves file bytes
+
+Root move-ancestor
+
+  MOVE https://cloud.example.com/test/target/Moved%20folder [201 Created, 1.15 KB, 400 ms]
+  Pass  Non-overwriting MOVE succeeds
+
+Root metadata-after-ancestor-move
+
+  PROPFIND https://cloud.example.com/test/archive/Moved%20folder/deep/Nota%20%C3%B1%20%26%20espacios.md [207 Multi-Status, 1.84 KB, 307 ms]
+  Pass  File metadata is readable
+  Pass  Strong file validator exists
+  Pass  Stable resource identifier exists
+  Pass  MOVE preserves resource identity
+
+Root read-after-ancestor-move
+
+  GET https://cloud.example.com/test/archive/Moved%20folder/deep/Nota%20%C3%B1%20%26%20espacios.md [200 OK, 1.41 KB, 307 ms]
+  Pass  Moved file accepts metadata If-Match
+  Pass  GET validator matches PROPFIND
+  Pass  Move preserves file bytes
+
+Root restore-folder
+
+  MOVE https://cloud.example.com/test/archive/Moved%20folder [201 Created, 1.15 KB, 380 ms]
+  Pass  Non-overwriting MOVE succeeds
+
+Root restore-note
+
+  MOVE https://cloud.example.com/test/source/deep/Nota%20%C3%B1%20%26%20espacios.md [201 Created, 1.14 KB, 500 ms]
+  Pass  Non-overwriting MOVE succeeds
+
+Root metadata-restored
+
+  PROPFIND https://cloud.example.com/test/source/deep/note.md [207 Multi-Status, 1.79 KB, 300 ms]
+  Pass  File metadata is readable
+  Pass  Strong file validator exists
+  Pass  Stable resource identifier exists
+  Pass  MOVE preserves resource identity
+
+Root read-restored
+
+  GET https://cloud.example.com/test/source/deep/note.md [200 OK, 1.38 KB, 300 ms]
+  Pass  Moved file accepts metadata If-Match
+  Pass  GET validator matches PROPFIND
+  Pass  Move preserves file bytes
+
+---------------------------------------------------------------------------
+|                         |              executed |                failed |
+--------------------------+-----------------------+------------------------
+|              iterations |                     1 |                     0 |
+--------------------------+-----------------------+------------------------
+|                requests |                    16 |                     0 |
+--------------------------+-----------------------+------------------------
+|            test-scripts |                    16 |                     0 |
+--------------------------+-----------------------+------------------------
+|      prerequest-scripts |                     0 |                     0 |
+--------------------------+-----------------------+------------------------
+|              assertions |                    40 |                     0 |
+---------------------------------------------------------------------------
+| total run duration: 7.1 s                                               |
+---------------------------------------------------------------------------
+| total data received: 3.49 KB (approx)                                   |
+---------------------------------------------------------------------------
+| average response time: 423 ms [min: 291 ms, max: 1355 ms, s.d.: 249 ms] |
+---------------------------------------------------------------------------

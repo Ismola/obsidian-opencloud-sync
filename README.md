@@ -173,8 +173,14 @@ per sync; 101 pauses synchronization. Raise the limit or restore `0`, then
 **Save and reconnect** to process pending deletions using the existing cache.
 The limit applies only while **Propagate note deletions** is enabled and only
 after complete discovery. Incomplete or failed listings never authorize deletion.
-Renames are reconciled as a new path plus an old-path deletion when
-deletions are enabled, so a rename can temporarily leave both names present.
+When deletion propagation is enabled, remote moves follow OpenCloud resource IDs.
+An intact note is renamed locally without downloading its contents again. Offline
+edits follow the note to its new location; if both sides edited it, the conflict
+appears at that location. Existing destination files are preserved. Servers and
+older cache entries without resource IDs use guarded download/deletion instead.
+Large moves wait for complete discovery before applying deletions or uploading
+edits from previously synchronized paths. New unsynchronized notes keep their
+own paths.
 After a remote folder move or deletion, obsolete synced folders are removed
 locally from the deepest folder upwards, after complete discovery and a confirmed
 remote absence. Both vault and physical contents are checked to preserve local
@@ -199,6 +205,9 @@ The default remote check interval is **2 seconds**, local edit delay **600 ms**,
 and maximum concurrent operations **4**. These can be changed in settings.
 
 - An unchanged warm tree performs **one `PROPFIND Depth: 0`**.
+- Intact moved subtrees reuse their directory metadata and rename local files.
+  A 100,000-note, six-client synthetic workload and separate real-NAS tests cover
+  complex moves, offline restarts and concurrent changes: [measurements](docs/PERFORMANCE.md).
 - Concurrent `409`/`412` responses refresh only the affected file, preserving
   other directory caches. After three attempts, a still-changing file stays
   queued while other transfers continue. The dashboard shows pending retries.

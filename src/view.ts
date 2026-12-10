@@ -69,7 +69,7 @@ export class SyncStatusView extends ItemView {
     const settings=action('Settings','settings','ocs-settings-button');settings.setAttribute('aria-label','Open sync settings');settings.onclick=()=>this.plugin.openSettings();
     const summary=root.createDiv({cls:'ocs-sync-card'});
     const state=summary.createDiv({cls:'ocs-state ocs-state-'+p.phase});const icon=state.createSpan();setIcon(icon,p.phase==='error'?'circle-alert':p.phase==='idle'?'circle-check':p.phase==='paused'?'pause':p.phase==='retrying'?'clock-3':'refresh-cw');
-    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Waiting to retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',error:'Connection needs attention'};
+    const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Waiting to retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',moving:'Moving local notes',error:'Connection needs attention'};
     const recovering=!!this.plugin.engine?.state.recovery;
     state.createEl('strong',{text:recovering?'Restoring local from NAS':this.plugin.engine?.bulkResolution?.active?'Resolving conflicts':labels[p.phase]});
     if(recovering)summary.createEl('p',{text:'NAS versions replace local files. Recovery resumes automatically after interruptions.',cls:'ocs-muted'});
@@ -92,7 +92,7 @@ export class SyncStatusView extends ItemView {
     }
     summary.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files…',cls:'ocs-muted ocs-transfer-count'});
     const metrics=root.createDiv({cls:'ocs-metrics'});
-    for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
+    for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.moves,'Moved locally'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
       const card=metrics.createDiv({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});
     }
     root.createEl('p',{text:p.lastSuccess?'Last check: '+new Date(p.lastSuccess).toLocaleTimeString()+' · '+(p.elapsedMs/1000).toFixed(2)+' s':'Waiting for the first successful sync.',cls:'ocs-muted'});
@@ -149,7 +149,7 @@ export class SyncStatusView extends ItemView {
     root.createEl('h3',{text:'Recent activity'});
     if(!this.plugin.history.length)root.createEl('p',{text:'Transfers will appear here.',cls:'ocs-muted'});
     for(const event of this.plugin.history.slice(0,12)) {
-      const row=root.createDiv({cls:'ocs-activity'});row.createSpan({text:event.phase==='uploading'?'↑':'↓'});row.createSpan({text:event.path});row.createSpan({text:new Date(event.at).toLocaleTimeString(),cls:'ocs-muted'});
+      const row=root.createDiv({cls:'ocs-activity'});row.createSpan({text:event.phase==='uploading'?'↑':event.phase==='moving'?'↪':'↓'});row.createSpan({text:event.path});row.createSpan({text:new Date(event.at).toLocaleTimeString(),cls:'ocs-muted'});
     }
   }
 }

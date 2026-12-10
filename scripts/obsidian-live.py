@@ -57,6 +57,15 @@ def remote(method, path, data=None, headers=None):
     return SESSION.request(method, REMOTE+'/'+quote(path, safe='/'), data=data, headers=headers, timeout=30)
 
 
+
+def clean_remote_fixture():
+    assert REMOTE.startswith(SPACE+prefix+'/.obsidian-')
+    response = SESSION.request('DELETE', REMOTE, timeout=60)
+    assert response.status_code in (204,404), 'Isolated fixture cleanup failed'
+    print(json.dumps({'isolatedFixtureCleaned': True}), flush=True)
+atexit.register(clean_remote_fixture)
+
+
 def page():
     pages = requests.get('http://127.0.0.1:19223/json', timeout=2).json()
     return next(p for p in pages if p.get('url', '').startswith('app://') and 'OpenCloud-Sync-Test' in p.get('title', ''))
@@ -155,7 +164,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    report_name='obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
     (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((ROOT/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
@@ -445,6 +454,46 @@ else:
         assert remote('DELETE','remote-delete-test.txt').status_code==204
         wait_for(lambda: not (VAULT/'remote-delete-test.txt').exists())
         record('nas_deletion_propagates_to_obsidian_trash',passed=True)
+
+    if os.environ.get('OCS_MOVE_FIXTURE'):
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:false,syncDeletions:true});return true;})()')
+        move_paths=['move-source/Área '+str(i%12)+'/Proyecto/2026/Notas/Nota '+str(i)+('.txt' if i%5==0 else '.md') for i in range(120)]
+        for depth in range(1,7):
+            level=sorted({'/'.join(path.split('/')[:depth]) for path in move_paths if len(path.split('/'))>depth})
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                assert all(code in (201,405) for code in pool.map(lambda path:remote('MKCOL',path).status_code,level))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            assert all(code in (201,204) for code in pool.map(lambda path:remote('PUT',path,('Synthetic '+path+'\n').encode()).status_code,move_paths))
+        evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,enabled:true});return true;})()')
+        wait_for(lambda: all((VAULT/path).is_file() for path in move_paths),seconds=120)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        evaluate('''(()=>{window.__movePaths='''+json.dumps(move_paths)+''';window.__moveRefs=window.__movePaths.map(path=>app.vault.getAbstractFileByPath(path));const c=app.plugins.plugins['opencloud-sync'].engine.client,original=c.request;window.__moveGets=0;c.request=function(method,path,...rest){if(method==='GET'&&path.startsWith('move-'))window.__moveGets++;return original.call(this,method,path,...rest);};return true;})()''')
+        start=time.monotonic()
+        assert remote('MOVE','move-source',headers={'Destination':REMOTE+'/move-target','Overwrite':'F'}).status_code in (201,204)
+        wait_for(lambda: not (VAULT/'move-source').exists() and all((VAULT/path.replace('move-source/','move-target/')).is_file() for path in move_paths),seconds=120)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        assert evaluate('window.__moveGets')==0
+        assert evaluate('window.__movePaths.every((path,i)=>app.vault.getAbstractFileByPath(path.replace("move-source/","move-target/"))===window.__moveRefs[i])')
+        record('nas_move_of_120_nested_notes_preserves_obsidian_file_objects_without_gets',time.monotonic()-start,notes=120,folderDepth=5,downloads=0,passed=True)
+        set_network(True)
+        wait_for(lambda: evaluate('navigator.onLine===false&&!app.plugins.plugins["opencloud-sync"].engine.running'))
+        edited=move_paths[0].replace('move-source/','move-target/')
+        other=move_paths[1].replace('move-source/','move-target/')
+        evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath('+json.dumps(edited)+'),"Offline edit follows moved identity\\n");await app.plugins.plugins["opencloud-sync"].writeQueue;return true;})()')
+        assert remote('PUT',other,b'NAS edit before second move\n').status_code in (201,204)
+        assert remote('MOVE','move-target',headers={'Destination':REMOTE+'/move-final','Overwrite':'F'}).status_code in (201,204)
+        evaluate('(async()=>{await app.plugins.disablePlugin("opencloud-sync");await app.plugins.enablePlugin("opencloud-sync");return true;})()')
+        wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine'))
+        assert evaluate('app.plugins.plugins["opencloud-sync"].engine.client.requests')==0
+        start=time.monotonic();set_network(False)
+        final=edited.replace('move-target/','move-final/')
+        wait_for(lambda: remote('GET',final).content==b'Offline edit follows moved identity\n',seconds=120)
+        wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
+        assert not (VAULT/'move-target').exists()
+        assert remote('PROPFIND','move-target',headers={'Depth':'0'}).status_code==404
+        assert (VAULT/other.replace('move-target/','move-final/')).read_bytes()==b'NAS edit before second move\n'
+        assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==0
+        record('offline_edit_follows_second_nas_move_after_plugin_reload_without_recreating_old_folder',time.monotonic()-start,passed=True)
 
     if os.environ.get('OCS_FOLDER_FIXTURE'):
         evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true});return true;})()')

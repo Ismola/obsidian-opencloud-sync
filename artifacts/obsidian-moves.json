@@ -1,0 +1,117 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.13",
+  "bundleSha256": "afc24d503d4e7f1b57d2974784617d199962f4fa37cd0627dd1d6b3bc1a52ab5",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 7419
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 2459
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 3112
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 1907
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3409
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2526
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "nas_move_of_120_nested_notes_preserves_obsidian_file_objects_without_gets",
+      "notes": 120,
+      "folderDepth": 5,
+      "downloads": 0,
+      "passed": true,
+      "elapsedMs": 3708
+    },
+    {
+      "name": "offline_edit_follows_second_nas_move_after_plugin_reload_without_recreating_old_folder",
+      "passed": true,
+      "elapsedMs": 4520
+    },
+    {
+      "name": "nas_folder_move_removes_old_empty_local_ancestors_and_explorer_rows",
+      "passed": true,
+      "elapsedMs": 3168
+    },
+    {
+      "name": "nas_folder_deletion_preserves_hidden_local_contents",
+      "passed": true
+    },
+    {
+      "name": "empty_local_folder_retained_until_it_is_removed_from_nas",
+      "passed": true
+    },
+    {
+      "name": "offline_nested_upload_recovers_after_nas_ancestor_move_without_retry_loop",
+      "passed": true,
+      "elapsedMs": 3655
+    },
+    {
+      "name": "offline_edits_queue_without_nas_requests",
+      "passed": true
+    },
+    {
+      "name": "small_offline_queue_survives_plugin_reload_without_rewriting_cache",
+      "passed": true
+    },
+    {
+      "name": "online_event_automatically_resumes_queued_edits",
+      "passed": true,
+      "elapsedMs": 4716
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 71.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

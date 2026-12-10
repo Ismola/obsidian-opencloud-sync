@@ -18,6 +18,15 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 - Explorer status icons are optional and on by default. Derive them from cached
   metadata without file reads or extra NAS requests. Batch changed row updates,
   avoid whole-vault scans on progress ticks and clean up observers/icons on unload.
+- Use optional OpenCloud resource IDs to correlate moves only after complete
+  discovery and confirmed old-path absence. Preserve offline edits, existing
+  conflicts and local destinations. Reuse directory subtrees only with matching
+  resource ID and ETag; respect destination filters. Missing IDs use normal sync.
+- Persist refreshed file validators in cached children and mark ancestors dirty;
+  never label modified cached membership as an unchanged complete directory.
+  Validate the root after a walk and bound restarts under concurrent moves.
+- Defer previously synchronized two-way files during partial discovery when
+  propagating deletions, so offline edits cannot recreate old moved branches.
 - Retry ETag conflicts per file; never discard unrelated caches or let one hot
   file block the entire batch. Preserve deferred jobs across restarts.
 - Isolate per-file HTTP 429/5xx errors, reduce actual HTTP concurrency after
@@ -100,3 +109,14 @@ Use `node scripts/api-checks.mjs` to rerun the saved Postman collection. Keep
 credentials in ignored `.env`, disable cloud event reporting, and never publish
 raw credential-bearing request captures. These are client contract checks; this
 repository does not expose or deploy an HTTP service.
+
+## Move workloads
+
+`npm run test:moves` defaults to 100,000 synthetic notes and six clients, with
+complex Unicode paths, ignored assets, offline restarts and concurrent moves
+and edits. CI sets 4,000 notes and three clients. Never present these timings as
+NAS or phone measurements. `npm run test:nas-layout` performs read-only production
+PROPFIND inventory and writes actual names only to ignored `.private/` files.
+`MOVE_SEED_ONLY=1 npm run test:moves:live` creates anonymous synthetic copies of
+that shape in a unique hidden test folder; `npm run test:moves:live` tests and
+removes that fixture. Never publish actual NAS paths or contents.

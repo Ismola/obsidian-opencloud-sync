@@ -1,0 +1,14 @@
+{
+  "$kind": "http-request",
+  "order": 4000,
+  "method": "GET",
+  "url": "{{test_url}}/source/deep/note.md",
+  "headers": {},
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Old path is absent after move',()=>pm.response.to.have.status(404));"
+    }
+  ]
+}

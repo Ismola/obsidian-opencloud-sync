@@ -3,7 +3,7 @@ import type { RemoteEntry, Settings, TransferRequest, TransferResponse, Transpor
 import { INTERNAL, safePath } from './rules';
 import { arrayBuffer, bytesEqual, SyncStoppedError } from './util';
 
-const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
+const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/><oc:fileid/></d:prop></d:propfind>';
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
 const decodeXml=(s:string)=>s.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const items = <T>(value:T|T[]|undefined):T[] => value===undefined?[]:Array.isArray(value)?value:[value];
@@ -168,7 +168,8 @@ export class DavClient {
       if(!/^"[^"\r\n]*"$/.test(etag))throw new Error('The server must provide strong, quoted ETags.');
       const type=prop.resourcetype;
       const isDirectory=!!type&&typeof type==='object'&&'collection' in type;
-      result.push({path,etag,directory:isDirectory,size:Number(prop.getcontentlength||0)});
+      const id=typeof prop.fileid==='string'&&prop.fileid.length<=1024&&!/[\x00-\x1f\x7f]/.test(prop.fileid)?decodeXml(prop.fileid):undefined;
+      result.push({path,etag,directory:isDirectory,size:Number(prop.getcontentlength||0),...(id?{id}:{})});
       if(isDirectory)this.ensured.add(path);
     }
     if(!result.some(entry=>entry.path===directory))throw new Error('Incomplete WebDAV listing.');
@@ -194,12 +195,13 @@ export class DavClient {
     return new Uint8Array(response.data);
   }
   async upload(path:string,data:Uint8Array,etag?:string,allowVerificationDownload=true):Promise<RemoteEntry> {
-    safePath(path);await this.ensureDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');
+    safePath(path);
     if(etag) {
       const response=await this.request('PUT',path,{'If-Match':etag,'Content-Type':'application/octet-stream'},arrayBuffer(data));
       if(![200,201,204].includes(response.status))throw this.failure(response,'PUT',path);
       if(response.headers.etag&&/^"[^"\r\n]*"$/.test(response.headers.etag))return {path,etag:response.headers.etag,directory:false,size:data.length};
     } else {
+      await this.ensureDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'');
       // OpenCloud can ignore If-None-Match on PUT. Stage then MOVE with
       // Overwrite: F, which atomically refuses an already-created target.
       await this.ensureDirectory(INTERNAL+'/staging');

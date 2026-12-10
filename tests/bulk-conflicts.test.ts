@@ -119,6 +119,8 @@ test('refresh targets one conflicted file without invalidating or relisting the 
   await engine.refreshConflict('folder/note-0.md');
   assert.equal(engine.state.conflicts['folder/note-0.md']!.remoteEtag,remote.tags.get('folder/note-0.md'));
   assert.equal(local.text(engine.state.conflicts['folder/note-0.md']!.copyPath),'latest NAS');
+  before['']!.dirty=true;before['folder']!.dirty=true;
+  Object.assign(before['folder']!.children.find(e=>e.path==='folder/note-0.md')!,{etag:remote.tags.get('folder/note-0.md'),size:10});
   assert.deepEqual(engine.state.directories,before);assert.ok(remote.calls.every(c=>c.path==='folder/note-0.md'));
   await engine.resolve('folder/note-0.md','remote');assert.equal(local.text('folder/note-0.md'),'latest NAS');
 });

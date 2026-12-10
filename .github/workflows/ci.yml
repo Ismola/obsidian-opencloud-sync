@@ -17,6 +17,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: STRESS_NOTES=5000 STRESS_CLIENTS=3 STRESS_REPORT=artifacts/stress-ci.json npm run test:stress
+      - run: MOVE_STRESS_NOTES=4000 MOVE_STRESS_CLIENTS=3 MOVE_STRESS_REPORT=artifacts/stress-moves-ci.json npm run test:moves
       - run: npm run build
       - name: Check runtime has no Node imports
         run: node scripts/check-bundle.mjs

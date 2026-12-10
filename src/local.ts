@@ -73,6 +73,19 @@ export class ObsidianVault implements LocalVault {
       await this.app.vault.delete(file);
     }finally{this.applying.delete(path);}}
   }
+  async move(from:string,to:string,expected:Uint8Array):Promise<void> {
+    safePath(from);safePath(to);if(!this.allowed(from)||!this.allowed(to))throw new Error('Cannot move an excluded file.');
+    const file=this.app.vault.getAbstractFileByPath(from);
+    if(!(file instanceof TFile))throw new Error('The local move source disappeared.');
+    await this.directories(to);this.applying.add(from);this.applying.add(to);
+    try {
+      if(await this.app.vault.adapter.exists(to))throw new Error('The local move destination already exists.');
+      if(!bytesEqual(await this.read(from),expected))throw new Error('The local note changed before moving.');
+      // vault.rename preserves bytes and the open TFile without rewriting all
+      // links in the vault or generating a second set of uploads to the NAS.
+      await this.app.vault.rename(file,normalizePath(to));
+    } finally {this.applying.delete(from);this.applying.delete(to);}
+  }
   async removeEmptyFolder(path:string):Promise<boolean> {
     safePath(path);if(!this.allowed(path))return false;
     const folder=this.app.vault.getAbstractFileByPath(path);

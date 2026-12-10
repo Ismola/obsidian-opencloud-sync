@@ -1,0 +1,17 @@
+{
+  "$kind": "http-request",
+  "order": 3000,
+  "method": "MOVE",
+  "url": "{{test_url}}/source",
+  "headers": {
+    "Destination": "{{test_url}}/target/Moved%20folder",
+    "Overwrite": "F"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Non-overwriting MOVE succeeds',()=>pm.expect([201,204]).to.include(pm.response.code));"
+    }
+  ]
+}

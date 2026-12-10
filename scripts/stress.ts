@@ -6,44 +6,7 @@ import type { State, Transport } from '../src/types';
 import { MemoryDav, MemoryVault, settings, encode, decode } from '../tests/helpers';
 import { vaultPaths, vaultBody } from './vault-fixture';
 
-// Index synthetic listings so the generator does not scan every remote file for
-// every folder. XML parsing, hashing and reconciliation still use shipping code.
-class IndexedDav extends MemoryDav {
-  private children=new Map<string,Set<string>>();
-  private index(path:string):void {const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';let children=this.children.get(parent);if(!children){children=new Set();this.children.set(parent,children);}children.add(path);}
-  mkdir(path:string):void {super.mkdir(path);let current='';for(const part of path.split('/').filter(Boolean)){current=current?current+'/'+part:part;this.index(current);}}
-  set(path:string,body:string|Uint8Array):void {super.set(path,body);this.index(path);}
-  remove(path:string):void {super.remove(path);this.children.get(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'')?.delete(path);}
-  get widestFolder():number{return Math.max(...[...this.children.values()].map(children=>children.size));}
-  moveFolder(from:string,to:string):string[] {
-    assert.ok(this.dirs.has(from)&&!this.dirs.has(to));
-    const files=[...this.files.keys()].filter(path=>path.startsWith(from+'/'));
-    const dirs=[...this.dirs].filter(path=>path===from||path.startsWith(from+'/'));
-    for(const path of dirs)this.mkdir(to+path.slice(from.length));
-    for(const path of files){this.set(to+path.slice(from.length),this.files.get(path)!);this.remove(path);}
-    for(const path of dirs){this.dirs.delete(path);this.tags.delete(path);this.children.delete(path);}
-    this.children.get(from.includes('/')?from.slice(0,from.lastIndexOf('/')):'')?.delete(from);
-    this.touch(from);this.tags.delete(from);return files;
-  }
-  constructor(){
-    super();const fallback=this.transport;
-    this.transport=async request=>{
-      const path=decodeURIComponent(new URL(request.url).pathname.slice(new URL(this.root).pathname.length));
-      if(request.method!=='PROPFIND') {
-        const target=request.method==='MOVE'?decodeURIComponent(new URL(request.headers.Destination!).pathname.slice(new URL(this.root).pathname.length)):path;
-        const parent=target.includes('/')?target.slice(0,target.lastIndexOf('/')):'';
-        if(['MKCOL','PUT','MOVE'].includes(request.method)&&!this.dirs.has(parent)){this.calls.push({method:request.method,path});return {status:409,headers:{},data:new ArrayBuffer(0)};}
-        return fallback(request);
-      }
-      this.calls.push({method:'PROPFIND',path,depth:request.headers.Depth});
-      if(!this.dirs.has(path)&&!this.files.has(path))return {status:404,headers:{},data:new ArrayBuffer(0)};
-      const paths=[path,...(request.headers.Depth==='1'?this.children.get(path)??[]:[])];
-      const quote=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-      const xml='<d:multistatus xmlns:d="DAV:">'+paths.map(p=>'<d:response><d:href>'+this.root+p.split('/').map(encodeURIComponent).join('/')+'</d:href><d:propstat><d:prop><d:getetag>'+quote(this.tags.get(p)??'"0"')+'</d:getetag><d:resourcetype>'+(this.dirs.has(p)?'<d:collection/>':'')+'</d:resourcetype><d:getcontentlength>'+(this.files.get(p)?.length??0)+'</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').join('')+'</d:multistatus>';
-      return {status:207,headers:{},data:encode(xml).buffer as ArrayBuffer};
-    };
-  }
-}
+import { IndexedDav } from './indexed-dav';
 
 const count=Number(process.env.STRESS_NOTES??50000);const clientCount=Number(process.env.STRESS_CLIENTS??6);
 assert.ok(count>=4000&&count<=100000);assert.ok(clientCount>=2&&clientCount<=10);

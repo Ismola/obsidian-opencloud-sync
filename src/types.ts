@@ -14,16 +14,17 @@ export const DEFAULTS: Settings = {
     {name: 'Embedded images', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif', mode: 'upload', embeddedOnly: true}
   ]
 };
-export interface RemoteEntry { path: string; etag: string; directory: boolean; size: number }
+export interface RemoteEntry { path: string; etag: string; directory: boolean; size: number; id?:string }
 export interface LocalEntry { path: string; mtime: number; size: number; embedded: boolean }
-export interface Baseline { hash: string; etag: string; mtime: number; size: number }
-export interface DirectoryCache { etag: string; children: RemoteEntry[] }
+export interface Baseline { hash: string; etag: string; mtime: number; size: number; id?:string }
+export interface DirectoryCache { etag: string; children: RemoteEntry[]; dirty?:boolean }
 export interface Discovery {
   pending: {path: string; expected: string}[];
   directories: Record<string, DirectoryCache | null>;
   scanned: number;
+  restarts?:number;
 }
-export interface Conflict { path: string; localHash: string; remoteEtag: string; copyPath: string; at: number }
+export interface Conflict { path: string; localHash: string; remoteEtag: string; copyPath: string; at: number; id?:string }
 export interface State {
   version: 1; target: string; baselines: Record<string, Baseline>;
   directories: Record<string, DirectoryCache>; conflicts: Record<string, Conflict>;
@@ -46,6 +47,7 @@ export interface LocalVault {
   trash(path: string): Promise<void>; remove(path:string,expected:Uint8Array):Promise<void>; embedded(path: string): boolean;
   removeEmptyFolder?(path:string):Promise<boolean>;
   cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
+  move?(from:string,to:string,expected:Uint8Array):Promise<void>;
 }
 export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
@@ -55,11 +57,11 @@ export interface BulkResolution {
   errors:{path:string;message:string}[];
 }
 export interface Progress {
-  phase: 'paused' | 'idle' | 'retrying' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'error';
+  phase: 'paused' | 'idle' | 'retrying' | 'checking' | 'discovering' | 'uploading' | 'downloading' | 'moving' | 'error';
   current: string; done: number; total: number; uploads: number; downloads: number;
-  requests: number; bytes: number; elapsedMs: number; lastSuccess: number;
+  requests: number; bytes: number; elapsedMs: number; lastSuccess: number; moves:number;
   conflicts: number; error: string; failed: number;
   scanCurrent: string; foldersScanned: number; foldersPending: number;
   discovered: number; scanComplete: boolean;
 }
-export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:'',failed:0,scanCurrent:'',foldersScanned:0,foldersPending:0,discovered:0,scanComplete:true});
+export const idleProgress = (): Progress => ({phase:'idle', current:'', done:0, total:0, uploads:0, downloads:0, requests:0, bytes:0, elapsedMs:0, lastSuccess:0, conflicts:0, error:'',failed:0,scanCurrent:'',foldersScanned:0,foldersPending:0,discovered:0,scanComplete:true,moves:0});

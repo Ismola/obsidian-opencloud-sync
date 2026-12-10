@@ -63,7 +63,7 @@ test('a failed discovery cannot remove empty local folders',async()=>{
 test('empty folder checks survive an HTTP error and a restart without losing their parents',async()=>{
   const f=fixture();f.remote.set('old/nested/note.md','note');await sync(f.engine);
   removeFolder(f.remote,'old');const stat=f.engine.client.stat.bind(f.engine.client);
-  f.engine.client.stat=async path=>{if(path==='old/nested')throw new DavError(500,'PROPFIND',path);return stat(path);};
+  f.engine.client.stat=async path=>{if(path==='old')throw new DavError(500,'PROPFIND',path);return stat(path);};
   await f.engine.sync();assert.equal(f.engine.progress.phase,'retrying');
   assert.equal(f.local.dirs.has('old/nested'),true);assert.equal(f.local.dirs.has('old'),true);
   assert.deepEqual(new Set(f.engine.state.pendingFolders),new Set(['old','old/nested']));

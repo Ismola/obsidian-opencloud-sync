@@ -1,0 +1,21 @@
+{
+  "$kind": "http-request",
+  "order": 5000,
+  "method": "PROPFIND",
+  "url": "{{test_url}}/target/Moved%20folder/deep/note.md",
+  "headers": {
+    "Depth": "0",
+    "Content-Type": "application/xml"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('File metadata is readable',()=>pm.response.to.have.status(207));const m=pm.response.text().match(/<(?:[\\w-]+:)?getetag[^>]*>([^<]+)/);pm.test('Strong file validator exists',()=>pm.expect(Boolean(m)).to.equal(true));if(m)pm.collectionVariables.set('note_etag',m[1].replace(/&quot;/g,'\"'));const id=pm.response.text().match(/<(?:[\\w-]+:)?fileid[^>]*>([^<]+)/);pm.test('Stable resource identifier exists',()=>pm.expect(Boolean(id)).to.equal(true));if(id){const before=pm.collectionVariables.get('original_id');if(before)pm.test('MOVE preserves resource identity',()=>pm.expect(id[1]).to.equal(before));else pm.collectionVariables.set('original_id',id[1]);}"
+    }
+  ],
+  "body": {
+    "type": "xml",
+    "content": "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><d:getetag/><oc:fileid/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"
+  }
+}

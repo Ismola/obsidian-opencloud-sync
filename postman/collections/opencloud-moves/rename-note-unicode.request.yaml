@@ -1,0 +1,17 @@
+{
+  "$kind": "http-request",
+  "order": 7000,
+  "method": "MOVE",
+  "url": "{{test_url}}/target/Moved%20folder/deep/note.md",
+  "headers": {
+    "Destination": "{{test_url}}/target/Moved%20folder/deep/Nota%20%C3%B1%20%26%20espacios.md",
+    "Overwrite": "F"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Non-overwriting MOVE succeeds',()=>pm.expect([201,204]).to.include(pm.response.code));"
+    }
+  ]
+}

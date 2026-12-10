@@ -1,0 +1,11 @@
+{
+  "$kind": "collection",
+  "name": "OpenCloud move and download validators",
+  "auth": {
+    "type": "basic",
+    "credentials": {
+      "username": "{{auth_user}}",
+      "password": "{{auth_password}}"
+    }
+  }
+}
