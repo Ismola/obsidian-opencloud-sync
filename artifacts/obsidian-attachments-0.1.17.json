@@ -1,0 +1,133 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.17",
+  "bundleSha256": "c68b1ce94e1bb09318d23705997ceee147a92e0813fab5633289427ebb8d084c",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 6299
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 1848
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 4167
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 2177
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3932
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 3860
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "obsidian_deletion_sends_normal_webdav_delete",
+      "plugin_trash_copy": false,
+      "opencloud_manages_retention": true,
+      "elapsedMs": 2413
+    },
+    {
+      "name": "nas_deletion_propagates_to_obsidian_trash",
+      "passed": true
+    },
+    {
+      "name": "nas_move_of_120_nested_notes_preserves_obsidian_file_objects_without_gets",
+      "notes": 120,
+      "folderDepth": 5,
+      "downloads": 0,
+      "passed": true,
+      "elapsedMs": 4742
+    },
+    {
+      "name": "offline_edit_follows_second_nas_move_after_plugin_reload_without_recreating_old_folder",
+      "passed": true,
+      "elapsedMs": 4831
+    },
+    {
+      "name": "native_metadata_all_attachment_formats_and_link_syntaxes",
+      "passed": true,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "avif",
+        "svg",
+        "bmp",
+        "heic",
+        "heif",
+        "pdf",
+        "flac",
+        "m4a",
+        "mp3",
+        "ogg",
+        "wav",
+        "webm",
+        "3gp",
+        "mkv",
+        "mov",
+        "mp4",
+        "ogv",
+        "zip",
+        "csv",
+        "docx"
+      ],
+      "files": 33,
+      "defaultLimitBytes": 10485760,
+      "unreferencedAndOversizedSkipped": true,
+      "canvasFileTextAndBackgroundReferences": true,
+      "frontmatterAndDefinitionLinks": true
+    },
+    {
+      "name": "local_note_upload_does_not_wait_for_attachment_download",
+      "passed": true,
+      "elapsedMs": 1468
+    },
+    {
+      "name": "core_canvas_base_updates_and_referenced_local_audio_upload",
+      "passed": true
+    },
+    {
+      "name": "attachment_filter_settings_visible",
+      "references": true,
+      "limit": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

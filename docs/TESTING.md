@@ -6,6 +6,34 @@ to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory r
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
 
+## Two default rules in 0.1.17
+
+The defaults contain exactly two rules: MD/TXT/Canvas/Bases both ways, followed
+by any other referenced file both ways with a 10 MiB download limit. The second
+rule uses regex `.` instead of a media extension allowlist. Unreferenced files,
+hidden/internal paths and files above the download cap remain excluded.
+Uploads retain their independent size policy. Custom matchers and limits are
+preserved; unmodified 0.1.16 defaults upgrade automatically.
+
+All **224 automated tests passed**. The reference workload now exercises ZIP,
+EXE, CSV, DOCX and unknown extensions
+as eligible referenced attachments. The automated suite also checks a file
+without an extension and upgrading the previous default policy without
+redownloading notes or resetting their baselines. Native Obsidian parsing
+additionally exercises linked ZIP, CSV and DOCX files. Binary fixtures validate
+transfer/selection, not rendering or executing attachments.
+
+The fresh 50,000-note run passed with 4,003 variable-size attachments, 6,000
+unreferenced images and three HTTP clients. All three warm checks remain one
+request, zero note/reference reads and zero state writes. Native Obsidian/NAS
+checks passed with all 33 selected files compared byte for byte, plus normal
+note transfers, conflicts, deletions, nested moves and an offline edit across
+reload. The isolated remote fixture was removed after the run.
+
+Results: [0.1.17 attachment workload](../artifacts/stress-attachments-0.1.17.json),
+[0.1.17 native Obsidian](../artifacts/obsidian-attachments-0.1.17.json).
+The 0.1.16 results below describe the previous allowlist policy.
+
 ## Referenced attachments and core documents in 0.1.16
 
 The default bilateral document rule now includes MD, TXT, Canvas and Bases.

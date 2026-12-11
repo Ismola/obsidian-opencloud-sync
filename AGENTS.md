@@ -6,9 +6,9 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 
 ## Scope and performance
 
-- Default policy: MD, TXT, Canvas and Bases synchronize both ways. Referenced
-  attachments synchronize both ways with a 10 MiB download limit and an extension
-  allowlist. Never automatically download unrelated NAS media. User upload-only
+- Default policy: exactly two rules. MD, TXT, Canvas and Bases synchronize both
+  ways. Other referenced attachments of any extension synchronize both ways with
+  a 10 MiB download limit. Never automatically download unrelated NAS media. User upload-only
   and exclusion rules remain authoritative; removing a link never deletes assets.
 - Keep compact per-directory attachment names, not full metadata for all NAS
   assets. Resolve references from cached Markdown links/embeds/frontmatter and

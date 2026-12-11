@@ -164,7 +164,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-attachments.json' if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 'obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    report_name=('obsidian-attachments-'+json.loads((ROOT/'manifest.json').read_text())['version']+'.json') if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 'obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
     (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
@@ -188,7 +188,7 @@ if os.environ.get('OCS_DOWNLOAD_FIXTURE'):
 
 attachment_files={}
 if os.environ.get('OCS_ATTACHMENT_FIXTURE'):
-    attachment_extensions='png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv'.split(',')
+    attachment_extensions='png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv,zip,csv,docx'.split(',')
     for folder in ['Attachment tests','Attachment tests/Files']:
         assert remote('MKCOL',folder).status_code in (201,405)
     lines=['---','cover: "[[Attachment tests/Files/frontmatter.svg]]"','---','# Native references']
@@ -200,7 +200,7 @@ if os.environ.get('OCS_ATTACHMENT_FIXTURE'):
         lines.append('![[%s]]'%path if style==0 else '[[%s|label]]'%path if style==1 else '[document](<Files/%s#page=2>)'%relative if style==2 else '![asset](Files/%s)'%relative if style==3 else '[document](/%s)'%quote(path,safe='/') if style==4 else '![[%s#page=1|preview]]'%path.split('/')[-1])
     attachment_files['Attachment tests/Files/frontmatter.svg']=b'<svg xmlns="http://www.w3.org/2000/svg"/>'
     attachment_files['Attachment tests/Files/definition.pdf']=b'PDF linked with a reference definition'
-    lines.extend(['[paper][citation]','','[citation]: Files/definition.pdf','`[[Attachment tests/Files/not-referenced.png]]`','[external](https://external.invalid/private.pdf)','[[Attachment tests/Files/blocked.zip]]'])
+    lines.extend(['[paper][citation]','','[citation]: Files/definition.pdf','`[[Attachment tests/Files/not-referenced.png]]`','[external](https://external.invalid/private.pdf)'])
     for size in [10*1024**2-1,10*1024**2,10*1024**2+1]:
         path='Attachment tests/Files/boundary-'+str(size)+'.pdf'
         assert remote('PUT',path,bytes([77])*size).status_code in (201,204)

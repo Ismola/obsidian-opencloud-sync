@@ -11,7 +11,7 @@ export const DEFAULTS: Settings = {
   pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false, remoteDeletionLimit: 0, showFileStatus: true, keepScreenAwake: true, notifySyncFailures:true,
   rules: [
     {name: 'Obsidian files', kind: 'extensions', pattern: 'md,txt,canvas,base', mode: 'both'},
-    {name: 'Referenced attachments', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv', mode: 'both', referencedOnly: true, maxDownloadMB:10}
+    {name: 'Referenced attachments', kind: 'regex', pattern: '.', mode: 'both', referencedOnly: true, maxDownloadMB:10}
   ]
 };
 export interface RemoteEntry { path: string; etag: string; directory: boolean; size: number; id?:string }

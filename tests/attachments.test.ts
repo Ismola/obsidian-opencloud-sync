@@ -18,10 +18,11 @@ function fixture(config:Settings=settings(),remote=new IndexedDav(),transport?:T
 }
 
 test('all default attachment formats download only when referenced by a synced note',async()=>{
-  const f=fixture(),extensions=DEFAULTS.rules[1]!.pattern.split(',');
-  f.local.declare('Notes/one.md',extensions.map(ext=>'Media/asset.'+ext));f.remote.set('Notes/one.md','references');
+  const f=fixture(),extensions='png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv,zip,csv,docx,unknown'.split(',');
+  f.local.declare('Notes/one.md',[...extensions.map(ext=>'Media/asset.'+ext),'Media/no-extension']);f.remote.set('Notes/one.md','references');
+  f.remote.set('Media/no-extension','referenced without extension');f.remote.set('Unrelated/no-extension','never download');
   for(const ext of extensions){f.remote.set('Media/asset.'+ext,new Uint8Array(257).fill(ext.length));f.remote.set('Unrelated/ignored.'+ext,'never download');}
-  await settle(f.engine);assert.equal(f.local.files.size,extensions.length+1);
+  await settle(f.engine);assert.equal(f.local.files.size,extensions.length+2);assert.equal(f.local.text('Media/no-extension'),'referenced without extension');
   for(const ext of extensions)assert.deepEqual(f.local.files.get('Media/asset.'+ext)?.data,f.remote.files.get('Media/asset.'+ext));
   assert.equal(f.remote.calls.some(call=>call.method==='GET'&&call.path.startsWith('Unrelated/')),false);
   assert.deepEqual(f.engine.state.conflicts,{});
@@ -48,7 +49,8 @@ test('raising a download limit resumes attachment selection without rereading no
 });
 
 test('extension filters can expand without discarding note baselines or pending conflicts',async()=>{
-  const f=fixture();f.local.declare('note.md',['data.csv']);f.remote.set('note.md','note');f.remote.set('data.csv','csv');await settle(f.engine);
+  const config=settings();config.rules[1]={...config.rules[1]!,kind:'extensions',pattern:'png,pdf'};
+  const f=fixture(config);f.local.declare('note.md',['data.csv']);f.remote.set('note.md','note');f.remote.set('data.csv','csv');await settle(f.engine);
   f.local.set('conflict.md','local');f.remote.set('conflict.md','remote');f.engine.mark('conflict.md');await settle(f.engine);const conflict=structuredClone(f.engine.state.conflicts['conflict.md']);
   const baseline=structuredClone(f.engine.state.baselines['note.md']);f.engine.settings.rules[1]!.pattern+=',csv';
   f.remote.reset();const next=f.make(f.saved);await settle(next);assert.equal(f.local.text('data.csv'),'csv');assert.deepEqual(next.state.baselines['note.md'],baseline);
@@ -160,6 +162,17 @@ test('legacy default upgrade keeps note baselines and discovers previously exclu
 test('upgrading a full set of 64 custom rules does not overflow the supported rule count',()=>{
   const config=settings();config.rules=Array.from({length:64},(_,i)=>({name:'Custom '+i,kind:'extensions',pattern:'ext'+i,mode:'upload'}));
   const next=upgradedSettings(config);assert.equal(next.rules.length,64);assert.deepEqual(next.rules,config.rules);assert.doesNotThrow(()=>new Rules(next.rules));
+});
+
+test('the previous default allowlist upgrades to exactly two rules without reimporting notes',async()=>{
+  const old=settings();old.rules[1]={...old.rules[1]!,kind:'extensions',pattern:'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv'};
+  const f=fixture(old);f.local.declare('note.md',['archive.zip']);f.remote.set('note.md','[[archive.zip]]');f.remote.set('archive.zip','archive');
+  await settle(f.engine);assert.equal(f.local.files.has('archive.zip'),false);const baseline=structuredClone(f.engine.state.baselines['note.md']);
+  const next=upgradedSettings(old);assert.equal(next.rules.length,2);assert.deepEqual(next.rules,DEFAULTS.rules);
+  f.remote.reset();const engine=new SyncEngine(next,'fake',f.local,f.remote.transport,f.saved,async()=>{});await settle(engine);
+  assert.equal(f.local.text('archive.zip'),'archive');assert.deepEqual(engine.state.baselines['note.md'],baseline);
+  assert.equal(f.remote.calls.some(c=>c.method==='GET'&&c.path==='note.md'),false);
+  const custom=structuredClone(old);custom.rules[1]!.maxDownloadMB=5;assert.deepEqual(upgradedSettings(custom).rules,custom.rules);
 });
 
 test('size limits do not change target identity; a different server still cannot reuse baselines',()=>{

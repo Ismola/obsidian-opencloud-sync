@@ -4,7 +4,6 @@ import { mkdir,writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SyncEngine } from '../src/engine';
 import type { State } from '../src/types';
-import { DEFAULTS } from '../src/types';
 import { settings } from '../tests/helpers';
 import { ReferenceVault } from './reference-fixture';
 import { NetworkFixture,link } from './network-fixture';
@@ -13,7 +12,7 @@ const count=Number(process.env.ATTACHMENT_NOTES??50000),assets=Number(process.en
 assert.ok(count>=200&&count<=100000&&assets>=100&&assets<=10000);
 const output=process.env.ATTACHMENT_REPORT??'artifacts/stress-attachments.json';assert.match(output,/^artifacts\/[a-z0-9.-]+\.json$/);
 const lab=new NetworkFixture(),remote=lab.remote,notes=vaultPaths(count);
-const extensions=[...DEFAULTS.rules[1]!.pattern.split(','),'zip','exe'];
+const extensions='png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv,zip,exe,csv,docx,unknown'.split(',');
 const rows:{path:string;size:number;allowed:boolean;referenced:boolean;source:string;link:string;syntax:string}[]=[];
 const declarations=new Map<string,(string|{link:string;resolved?:string})[]>();
 const paragraphs=new Map<string,string[]>();
@@ -31,7 +30,7 @@ for(let i=0;i<assets;i++){
   if(style===5){ref=encoded+'#section';syntax=`[attachment](${ref})`;}
   remote.set(path,new Uint8Array(size).fill(i%251));
   if(referenced)declare(source,ref,syntax);
-  rows.push({path,size,allowed:ext!=='zip'&&ext!=='exe',referenced,source,link:ref,syntax});
+  rows.push({path,size,allowed:true,referenced,source,link:ref,syntax});
 }
 for(const size of [10*1024**2-1,10*1024**2,10*1024**2+1]){
   const path=`90 Adjuntos/Límites/boundary-${size}.pdf`,source=notes[0]!;remote.set(path,new Uint8Array(size).fill(77));declare(source,path,`[[${path}]]`);

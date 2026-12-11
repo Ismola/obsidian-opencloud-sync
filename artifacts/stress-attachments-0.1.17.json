@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-11T15:16:08.266Z",
+  "platform": "Node 24, three independent in-memory metadata adapters; actual loopback HTTP, proxy and controlled network failures; no mobile hardware",
+  "notes": 50000,
+  "attachmentFiles": 4003,
+  "unreferencedImages": 6000,
+  "formats": [
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "avif",
+    "svg",
+    "bmp",
+    "heic",
+    "heif",
+    "pdf",
+    "flac",
+    "m4a",
+    "mp3",
+    "ogg",
+    "wav",
+    "webm",
+    "3gp",
+    "mkv",
+    "mov",
+    "mp4",
+    "ogv",
+    "zip",
+    "exe",
+    "csv",
+    "docx",
+    "unknown"
+  ],
+  "referencedAllowedFiles": 3002,
+  "defaultLimitBytes": 10485760,
+  "largestActualBody": 10485761,
+  "concurrentHeldAttachmentRemoteCreateMoveDelete": true,
+  "fastRemoteNotesDuringAttachment": 32,
+  "referenceSyntaxes": [
+    "wiki embed",
+    "wiki link/alias/fragment",
+    "Markdown link with encoded absolute path",
+    "short basename embed",
+    "relative Markdown image",
+    "encoded Markdown fragment",
+    "Canvas file card"
+  ],
+  "folders": 5065,
+  "elapsedMs": 143705,
+  "peakRssMiB": 2556,
+  "rounds": [
+    {
+      "name": "cold_import_varied_binary_sizes",
+      "elapsedMs": 122957,
+      "files": [
+        53005,
+        53005,
+        53005
+      ]
+    },
+    {
+      "name": "updated_attachments_and_truncated_bodies",
+      "elapsedMs": 2475,
+      "files": [
+        53005,
+        53005,
+        53005
+      ]
+    },
+    {
+      "name": "nas_folder_move_while_mobile_offline",
+      "elapsedMs": 1118,
+      "files": [
+        53005,
+        53005
+      ]
+    },
+    {
+      "name": "mobile_reconnect_with_local_recording",
+      "elapsedMs": 833,
+      "files": [
+        53005,
+        53005,
+        53006
+      ]
+    },
+    {
+      "name": "propagate_recording_after_note",
+      "elapsedMs": 1622,
+      "files": [
+        53006,
+        53006,
+        53006
+      ]
+    },
+    {
+      "name": "seed_concurrent_move",
+      "elapsedMs": 1704,
+      "files": [
+        53106,
+        53106,
+        53106
+      ]
+    },
+    {
+      "name": "peers_follow_create_move_delete",
+      "elapsedMs": 1256,
+      "files": [
+        53088,
+        53088
+      ]
+    },
+    {
+      "name": "complete_deferred_moves_and_deletes",
+      "elapsedMs": 656,
+      "files": [
+        53088,
+        53088,
+        53088
+      ]
+    },
+    {
+      "name": "lower_limit_without_resetting_notes",
+      "elapsedMs": 1174,
+      "files": [
+        53088,
+        53088,
+        53088
+      ]
+    },
+    {
+      "name": "restore_limit",
+      "elapsedMs": 2212,
+      "files": [
+        53088,
+        53088,
+        53088
+      ]
+    },
+    {
+      "name": "refresh_selected_membership",
+      "elapsedMs": 1650,
+      "files": [
+        53088,
+        53088,
+        53088
+      ]
+    }
+  ],
+  "links": [
+    {
+      "name": "fast",
+      "faults": {}
+    },
+    {
+      "name": "proxy-unstable",
+      "faults": {
+        "disconnect_before_server": 3,
+        "truncated_body": 3
+      }
+    },
+    {
+      "name": "mobile-offline",
+      "faults": {
+        "offline": 1
+      }
+    }
+  ],
+  "warm": [
+    {
+      "requests": 1,
+      "localReads": 0,
+      "referenceReads": 0,
+      "persists": 0
+    },
+    {
+      "requests": 1,
+      "localReads": 0,
+      "referenceReads": 0,
+      "persists": 0
+    },
+    {
+      "requests": 1,
+      "localReads": 0,
+      "referenceReads": 0,
+      "persists": 0
+    }
+  ],
+  "passed": true
+}

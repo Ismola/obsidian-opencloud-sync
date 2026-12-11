@@ -15,7 +15,7 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
   shows discovery progress, and resumes validated checkpoints after pausing.
 - Synchronizes `.md`, `.txt`, `.canvas` and `.base` in both directions by default.
 - Uploads and downloads attachments referenced by notes or Canvas, with a default
-  10 MB per-file download limit and an extension allowlist. Unreferenced NAS
+  10 MB per-file download limit, regardless of extension. Unreferenced NAS
   images, audio, videos and PDFs stay on the NAS.
 - Lets you create ordered extension or regular-expression rules with **both
   ways**, **upload only**, **download only**, and **exclude** directions.
@@ -126,7 +126,7 @@ supported; backreferences, lookbehind and repeated groups are rejected.
 | Match | Direction | Result |
 | --- | --- | --- |
 | Extensions `md,txt,canvas,base` | Both ways | Default notes and core-plugin data |
-| Image, PDF, audio and video extensions | Both ways + referenced only + 10 MB download limit | Default attachment behavior |
+| Regex `.` (any other file) | Both ways + referenced only + 10 MB download limit | Default attachment behavior |
 | Extensions `png,jpg` | Upload only + embedded only | Optional previous image policy |
 | Regex `^Photos/` placed first | Exclude | Skips that entire remote subtree |
 | Regex `\.(md\|txt)$` | Both ways | Alternative note rule |
@@ -142,9 +142,10 @@ an attachment does not need to be embedded visually.
 **Maximum download size (MB)** defaults to **10** for the attachment rule
 (10 × 1,024 × 1,024 bytes per file). Set **0** for unlimited. The limit applies to
 downloads, not uploads. Files above the limit remain on the NAS without blocking
-notes; raising the limit fetches eligible files on the next check. Edit the rule's
-extension list to allow other types such as ZIP, or use separate rules for
-different size limits. Explicit upload-only rules continue to prevent downloads.
+notes; raising the limit fetches eligible files on the next check. The default
+matches any referenced file, including ZIP, CSV and files without an extension.
+Change its matcher to an extension list to restrict types, or use separate rules
+for different size limits. Explicit upload-only rules continue to prevent downloads.
 
 Relative, vault-root and percent-encoded paths, fragments and wiki aliases are
 supported. A missing short filename is resolved against compact NAS names;
