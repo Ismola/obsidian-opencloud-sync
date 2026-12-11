@@ -164,7 +164,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    report_name='obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
     (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
@@ -175,6 +175,16 @@ if discovery_fixture:
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(create_folder, range(96)))
     assert remote('PUT','early.md',b'# Download before discovery completes\n').status_code in (201,204)
+
+if os.environ.get('OCS_DOWNLOAD_FIXTURE'):
+    def seed_download_fixture(i):
+        folder='cold-import/Area '+str(i%8)
+        for path in ['cold-import',folder]:
+            assert remote('MKCOL',path).status_code in (201,405)
+        body=('# Synthetic native download '+str(i)+'\n'+'Unicode áéíóú. '*200).encode()
+        assert remote('PUT',folder+'/Note '+str(i)+'.md',body).status_code in (201,204)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(seed_download_fixture,range(96)))
 
 log = (PRIVATE/'obsidian.log').open('a')
 application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen(['obsidian', '--user-data-dir='+str(PROFILE), '--remote-debugging-port=19223', '--remote-debugging-address=127.0.0.1'], stdout=log, stderr=log)
@@ -204,6 +214,17 @@ evaluate(secret_expression)
 evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,...'+json.dumps(config)+',enabled:true});await p.openStatus();return p.progress;})()')
 assert evaluate('app.plugins.plugins["opencloud-sync"].progress.phase') != 'error'
 record('startup', plugin_loaded=True)
+
+if os.environ.get('OCS_DOWNLOAD_FIXTURE'):
+    wait_for(lambda: len(list((VAULT/'cold-import').rglob('*.md')))==96 and evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'),seconds=120)
+    assert evaluate('Object.keys(app.plugins.plugins["opencloud-sync"].engine.state.conflicts).length')==0
+    record('cold_native_import',notes=96,pending=0,conflicts=0)
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__downloadObservations=[];c.transport=async request=>{const response=await original(request);if(request.method==='GET')window.__downloadObservations.push({identity:request.headers['Accept-Encoding']==='identity',fresh:request.headers['Cache-Control']==='no-cache, no-transform',strong:response.headers.etag===request.headers['If-Match'],status:response.status});return response;};return true;})()''')
+    assert remote('PUT','cold-import/Area 0/Note 0.md',b'Native download update\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'cold-import/Area 0/Note 0.md').read_text()=='Native download update\n')
+    observations=evaluate('window.__downloadObservations')
+    assert observations and all(item=={'identity':True,'fresh':True,'strong':True,'status':200} for item in observations),observations
+    record('native_request_url_preserves_download_headers_and_strong_validator',passed=True,observed_gets=len(observations))
 
 if discovery_fixture:
     wait_for(lambda: (VAULT/'early.md').exists())

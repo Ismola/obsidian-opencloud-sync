@@ -1,0 +1,5 @@
+{
+  "$kind":"http-request","order":4000,"method":"GET","url":"{{test_url}}",
+  "headers":{"If-Match":"\"opencloud-sync-invalid-etag\"","Accept-Encoding":"identity","Cache-Control":"no-cache, no-transform"},
+  "scripts":[{"type":"afterResponse","language":"text/javascript","code":"pm.test('A stale condition is rejected or distinguishable by its current strong validator',()=>{pm.expect(pm.response.code).to.be.oneOf([200,412]);if(pm.response.code===200){pm.expect(pm.response.headers.get('etag')).to.equal(pm.collectionVariables.get('originTag'));pm.expect(pm.response.headers.get('etag')).not.to.equal('\"opencloud-sync-invalid-etag\"');}});console.log('Origin ignored GET If-Match:',pm.response.code===200);"}]
+}

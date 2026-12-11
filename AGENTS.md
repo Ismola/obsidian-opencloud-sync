@@ -29,6 +29,10 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   propagating deletions, so offline edits cannot recreate old moved branches.
 - Retry ETag conflicts per file; never discard unrelated caches or let one hot
   file block the entire batch. Preserve deferred jobs across restarts.
+- Conditional GET must request identity encoding and no-cache/no-transform.
+  Keep exact strong response ETag verification, including when the NAS ignores
+  GET If-Match. Never strip W/ or accept missing validators. A client-side
+  validator mismatch after HTTP 200 must not be called an HTTP 412 from OpenCloud.
 - Transport disconnects, truncated bodies and timeouts use sanitized typed
   connection errors. Retain and rotate per-file failures like 5xx; do not retry
   uncertain writes blindly. Listing failures remain non-authoritative.
@@ -141,6 +145,14 @@ injections ran, all final contents match, and warm polls read/write no local
 notes/cache. CI uses 4,000 notes, 240 batch mutations and time scale 0.03.
 `npm run test:network:live` runs a separate small hidden NAS fixture and deletes
 it in finally; injected connection errors are not NAS failures.
+
+`npm run test:downloads` performs a cold root import of 50,000 notes and 10,000
+ignored images over real loopback HTTP, with three clients, a Brotli-transforming
+proxy and an interrupted import. It never bypasses HTTP for the initial import.
+`npm run test:downloads:live` uses OPENCLOUD_TUNNEL_URL, explicit public DNS and
+TLS hostname validation to avoid split DNS. Mutations stay under a unique hidden
+development fixture, removed in finally. Preserve the strict GET-precondition
+diagnostic's nonzero result separately from the passing client assertions.
 
 The configured NAS was observed to ignore DELETE If-Match (December 2026).
 `npm run test:delete-preconditions` is a strict diagnostic that currently exits

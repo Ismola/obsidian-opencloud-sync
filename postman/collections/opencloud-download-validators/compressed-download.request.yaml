@@ -1,0 +1,5 @@
+{
+  "$kind":"http-request","order":2000,"method":"GET","url":"{{test_url}}",
+  "headers":{"If-Match":"{{originTag}}","Accept-Encoding":"gzip, deflate, br"},
+  "scripts":[{"type":"afterResponse","language":"text/javascript","code":"pm.test('Compressed request succeeds',()=>pm.response.to.have.status(200));pm.test('Decoded bytes are intact',()=>pm.expect(pm.response.text()).to.equal(pm.iterationData.get('expected_body')));console.log('Legacy download validator would be rejected:',pm.response.headers.get('etag')!==pm.collectionVariables.get('originTag'));"}]
+}

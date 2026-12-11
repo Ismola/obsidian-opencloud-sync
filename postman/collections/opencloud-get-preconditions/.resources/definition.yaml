@@ -1,0 +1,4 @@
+{
+  "$kind":"collection","name":"Strict GET precondition diagnostic (server may ignore it)",
+  "auth":{"type":"basic","credentials":{"username":"{{auth_user}}","password":"{{auth_password}}"}}
+}

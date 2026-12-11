@@ -1,12 +1,14 @@
 /** Real loopback HTTP around the indexed WebDAV fixture, with controlled links. */
 import { createServer, type ServerResponse } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
+import { brotliCompressSync } from 'node:zlib';
 import type { Transport, TransferRequest } from '../src/types';
 import { IndexedDav } from './indexed-dav';
 export interface Link {
   name:string;online:boolean;rttMs:number;bytesPerSecond:number;sequence:number;
   before:number;after:number;overload:number;truncated:number;calls:number;bytes:number;
   faults:Record<string,number>;inFlight:number;maximum:number;prime:boolean;
+  transformDownloads?:boolean;
 }
 export const link=(name:string,rttMs=0,bytesPerSecond=0):Link=>({name,online:true,rttMs,bytesPerSecond,sequence:0,before:0,after:0,overload:0,truncated:0,calls:0,bytes:0,faults:{},inFlight:0,maximum:0,prime:true});
 export class NetworkFixture {
@@ -25,9 +27,14 @@ export class NetworkFixture {
         if(profile.before&&sequence%11===0){profile.before--;fail('disconnect_before_server');return;}
         if(profile.overload&&sequence%13===0){profile.overload--;profile.faults.overload=(profile.faults.overload??0)+1;response.writeHead(sequence%2?503:429,{'Retry-After':'0.01'}).end();return;}
         const chunks:Buffer[]=[];for await(const chunk of request)chunks.push(Buffer.from(chunk));
-        const headers:Record<string,string>={};for(const name of ['Depth','Destination','Overwrite','If-Match','Content-Type']){const value=request.headers[name.toLowerCase()];if(typeof value==='string')headers[name]=value;}
+        const headers:Record<string,string>={};for(const name of ['Depth','Destination','Overwrite','If-Match','Content-Type','Accept-Encoding','Cache-Control']){const value=request.headers[name.toLowerCase()];if(typeof value==='string')headers[name]=value;}
         const raw:TransferRequest={method,url:this.remote.root+match[2],headers};if(chunks.length){const bytes=Buffer.concat(chunks);raw.body=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer;}
         const result=await this.remote.transport(raw);
+        if(profile.transformDownloads&&method==='GET'&&result.status===200&&headers['Accept-Encoding']!=='identity'){
+          result.headers={...result.headers,etag:'W/'+result.headers.etag,'content-encoding':'br'};
+          const compressed=brotliCompressSync(new Uint8Array(result.data));result.data=compressed.buffer.slice(compressed.byteOffset,compressed.byteOffset+compressed.byteLength) as ArrayBuffer;
+          profile.faults.transformed_download=(profile.faults.transformed_download??0)+1;
+        }
         const committed=result.status>=200&&result.status<300&&['PUT','MOVE','DELETE'].includes(method);
         if(profile.after&&committed&&sequence%3===0){profile.after--;fail('disconnect_after_commit');return;}
         const finish=()=>{response.writeHead(result.status,result.headers);response.end(Buffer.from(result.data));};

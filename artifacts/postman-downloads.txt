@@ -1,0 +1,57 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+OpenCloud download validators through a proxy
+
+Root list-validator
+
+  PROPFIND http://127.0.0.1:44399/proxy-check.md [207 Multi-Status, 2.08 KB, 254 ms]
+  Pass  Metadata is readable
+  Pass  Origin validator is strong
+
+Root compressed-download
+
+  GET http://127.0.0.1:44399/proxy-check.md [200 OK, 8.04 KB, 298 ms]
+  Pass  Compressed request succeeds
+  Pass  Decoded bytes are intact
+  -
+  | 'Legacy download validator would be rejected:', true
+  -
+
+Root original-download
+
+  GET http://127.0.0.1:44399/proxy-check.md [200 OK, 8.05 KB, 316 ms]
+  Pass  Original download succeeds
+  Pass  GET matches strong PROPFIND validator
+  Pass  Original bytes are intact
+
+Root reject-stale-download
+
+  GET http://127.0.0.1:44399/proxy-check.md [200 OK, 8.05 KB, 287 ms]
+  Pass  A stale condition is rejected or distinguishable by its current strong validator
+  -
+  | 'Origin ignored GET If-Match:', true
+  -
+
+-------------------------------------------------------------------------
+|                         |             executed |               failed |
+--------------------------+----------------------+-----------------------
+|              iterations |                    1 |                    0 |
+--------------------------+----------------------+-----------------------
+|                requests |                    4 |                    0 |
+--------------------------+----------------------+-----------------------
+|            test-scripts |                    4 |                    0 |
+--------------------------+----------------------+-----------------------
+|      prerequest-scripts |                    0 |                    0 |
+--------------------------+----------------------+-----------------------
+|              assertions |                    8 |                    0 |
+-------------------------------------------------------------------------
+| total run duration: 1388 ms                                           |
+-------------------------------------------------------------------------
+| total data received: 18.99 KB (approx)                                |
+-------------------------------------------------------------------------
+| average response time: 289 ms [min: 254 ms, max: 316 ms, s.d.: 22 ms] |
+-------------------------------------------------------------------------

@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-11T11:01:28.207Z",
+  "platform": "Node 24, real OpenCloud NAS through public Cloudflare IP with TLS hostname validation; three in-memory client vaults",
+  "notes": 96,
+  "clients": 3,
+  "elapsedMs": 53088,
+  "oldClientWouldReject": true,
+  "legacyGetStatus": 200,
+  "legacyWeakEtag": true,
+  "cacheStatus": "DYNAMIC",
+  "cloudflareResponses": 453,
+  "weakResponses": 2,
+  "identityGets": 296,
+  "postmanExitCode": 0,
+  "strictGetPreconditionDiagnosticExitCode": 1,
+  "directStaleGetStatus": 200,
+  "interruptedImportResumed": true,
+  "conditionalUploadVerified": true,
+  "unchangedRequestsPerClient": 1,
+  "limitations": [
+    "iPad/iOS hardware and native mobile requestUrl were not exercised.",
+    "Public DNS is resolved explicitly to avoid this workstation split DNS.",
+    "The strict GET diagnostic is reported separately; a server ignoring If-Match still requires exact response ETag validation in the client."
+  ],
+  "passed": true
+}

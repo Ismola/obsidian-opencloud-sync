@@ -29,6 +29,17 @@ export class DavConnectionError extends DavError {
   }
   override get transient():boolean{return true;}
 }
+export class DavDownloadVersionError extends DavError {
+  constructor(path:string,etag:string|undefined){
+    super(412,'GET',path);
+    // This is a client-side verification failure after HTTP 200, not a 412
+    // returned by OpenCloud. Keep the same bounded reconciliation behavior.
+    this.message=`Download version could not be verified. GET /${path}. `+(etag?.startsWith('W/')
+      ?'A proxy returned a weak ETag. Disable caching and content transformations for WebDAV.'
+      :!etag?'The download has no ETag. Check proxy caching and content transformations.'
+      :'The download ETag differs from the listed version; the file remains queued.');
+  }
+}
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
   private auth: string; private ensured=new Set<string>();
@@ -210,11 +221,14 @@ export class DavClient {
     const result=this.parse(response,path);return result.find(entry=>entry.path===path)??null;
   }
   async download(path:string,etag:string):Promise<Uint8Array> {
-    const response=await this.request('GET',path,{'If-Match':etag});
+    // PROPFIND describes the origin representation. CDN recompression can
+    // change its strong GET ETag to W/"..." even when the note is unchanged.
+    // Ask for original bytes instead of weakening If-Match or accepting a weak
+    // validator. Fresh strong downloads still take exactly one request.
+    const response=await this.request('GET',path,{'If-Match':etag,'Accept-Encoding':'identity','Cache-Control':'no-cache, no-transform'});
     if(response.status!==200)throw this.failure(response,'GET',path);
-    if(!response.headers.etag)throw new Error('OpenCloud returned a file without an ETag. Its version cannot be verified.');
     // Some WebDAV frontends ignore GET conditions: verify the returned validator.
-    if(response.headers.etag!==etag)throw new DavError(412,'GET',path);
+    if(response.headers.etag!==etag)throw new DavDownloadVersionError(path,response.headers.etag);
     return new Uint8Array(response.data);
   }
   async upload(path:string,data:Uint8Array,etag?:string,allowVerificationDownload=true):Promise<RemoteEntry> {

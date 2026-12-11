@@ -1,0 +1,6 @@
+{
+  "$kind":"http-request","order":1000,"method":"PROPFIND","url":"{{test_url}}",
+  "headers":{"Depth":"0","Content-Type":"application/xml"},
+  "body":{"type":"xml","content":"<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/></d:prop></d:propfind>"},
+  "scripts":[{"type":"afterResponse","language":"text/javascript","code":"pm.test('Metadata is readable',()=>pm.response.to.have.status(207));pm.test('Origin validator is strong',()=>{const match=/<(?:[\\w-]+:)?getetag>([^<]+)</.exec(pm.response.text());pm.expect(match).not.to.equal(null);const tag=match[1].replace(/&quot;/g,'\"').replace(/&amp;/g,'&');pm.expect(tag).to.match(/^\"[^\"]+\"$/);pm.collectionVariables.set('originTag',tag);});"}]
+}

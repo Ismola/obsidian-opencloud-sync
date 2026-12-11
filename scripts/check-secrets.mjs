@@ -9,7 +9,7 @@ const leaks=[];
 for(const path of [...tracked,'main.js']){
   if(!existsSync(path))continue;
   const data=readFileSync(path);
-  for(const key of ['OPENCLOUD_PASSWORD','OPENCLOUD_SPACE_ID','OPENCLOUD_URL']){
+  for(const key of ['OPENCLOUD_PASSWORD','OPENCLOUD_SPACE_ID','OPENCLOUD_URL','OPENCLOUD_TUNNEL_URL']){
     const value=process.env[key];
     if(value&&[value,encodeURIComponent(value),encodeURI(value)].some(candidate=>data.includes(Buffer.from(candidate))))leaks.push({path,field:key});
   }

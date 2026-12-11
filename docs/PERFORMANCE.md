@@ -1,5 +1,26 @@
 # Large vaults, concurrent clients and recovery
 
+## Cold root imports and Cloudflare in 0.1.15
+
+The [cold HTTP import](../artifacts/stress-downloads-0.1.15.json) completes
+50,000 notes in 4,432 folders for three independent clients, with 10,000 excluded
+images. All discovery/download traffic uses real loopback HTTP, including the
+initial imports. A transforming proxy first demonstrates a weak response ETag;
+an interrupted client resumes after 120 notes. Every final note's bytes match,
+with no conflicts/pending jobs. The observed complete run takes 95.6 seconds;
+its 1,532 MiB peak RSS covers the fixture server and all three in-memory vaults.
+
+Downloads request untransformed, identity-encoded bytes so that GET preserves
+the strong ETag returned by PROPFIND. This adds **no metadata request or fallback
+download per healthy file**. It trades CDN transfer compression for reliable
+byte-level version validation; large textual notes may transfer more bytes.
+Warm checks remain one root metadata request and zero note reads/cache writes.
+
+The separate [real public tunnel fixture](../artifacts/live-downloads-0.1.15.json)
+validates 96 notes/three clients through Cloudflare, with exact strong GET ETags,
+an interrupted import and a conditional update. This is Node integration testing,
+not iPad hardware testing. See [validator evidence and limitations](TESTING.md#cloudflare-download-validators-in-0115).
+
 ## Mixed operations on eight unequal links in 0.1.14
 
 The new [network workload](../artifacts/stress-network-0.1.14.json) starts with

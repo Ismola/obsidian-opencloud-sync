@@ -1,0 +1,80 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.15",
+  "bundleSha256": "65c98153f5eb1fc929d6bd30603585708ff96a9a65b6dc7d9c48f4f36b6f4c63",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "cold_native_import",
+      "notes": 96,
+      "pending": 0,
+      "conflicts": 0
+    },
+    {
+      "name": "native_request_url_preserves_download_headers_and_strong_validator",
+      "passed": true,
+      "observed_gets": 1
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 2065
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 2165
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 3057
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 1622
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3333
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2050
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "persistent_412_shows_path_operation_and_attempts_while_healthy_notes_continue",
+      "passed": true,
+      "injected_response": true
+    },
+    {
+      "name": "412_queue_recovers_and_clears_diagnostics_without_cache_reset",
+      "passed": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

@@ -1,0 +1,39 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+Strict GET precondition diagnostic (server may ignore it)
+
+Root reject-stale-get
+
+  GET http://127.0.0.1:44399/proxy-check.md [200 OK, 8.05 KB, 306 ms]
+  1. Origin rejects a stale GET condition
+
+------------------------------------------------------------------------
+|                         |             executed |              failed |
+--------------------------+----------------------+----------------------
+|              iterations |                    1 |                   0 |
+--------------------------+----------------------+----------------------
+|                requests |                    1 |                   0 |
+--------------------------+----------------------+----------------------
+|            test-scripts |                    1 |                   0 |
+--------------------------+----------------------+----------------------
+|      prerequest-scripts |                    0 |                   0 |
+--------------------------+----------------------+----------------------
+|              assertions |                    1 |                   1 |
+------------------------------------------------------------------------
+| total run duration: 507 ms                                           |
+------------------------------------------------------------------------
+| total data received: 6.18 KB (approx)                                |
+------------------------------------------------------------------------
+| average response time: 306 ms [min: 306 ms, max: 306 ms, s.d.: 0 us] |
+------------------------------------------------------------------------
+
+  #  failure         detail
+
+ 1.  AssertionError  Origin rejects a stale GET condition
+                     expected response to have status code 412 but got 200
+                     at assertion:0 in test-script
+                     inside "reject-stale-get"

@@ -1,0 +1,5 @@
+{
+  "$kind": "collection",
+  "name": "OpenCloud download validators through a proxy",
+  "auth": {"type":"basic","credentials":{"username":"{{auth_user}}","password":"{{auth_password}}"}}
+}

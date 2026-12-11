@@ -1,0 +1,5 @@
+{
+  "$kind":"http-request","order":3000,"method":"GET","url":"{{test_url}}",
+  "headers":{"If-Match":"{{originTag}}","Accept-Encoding":"identity","Cache-Control":"no-cache, no-transform"},
+  "scripts":[{"type":"afterResponse","language":"text/javascript","code":"pm.test('Original download succeeds',()=>pm.response.to.have.status(200));pm.test('GET matches strong PROPFIND validator',()=>pm.expect(pm.response.headers.get('etag')).to.equal(pm.collectionVariables.get('originTag')));pm.test('Original bytes are intact',()=>pm.expect(pm.response.text()).to.equal(pm.iterationData.get('expected_body')));"}]
+}

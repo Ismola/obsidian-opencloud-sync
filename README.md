@@ -20,9 +20,17 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
 - Shows progress, request counts, uploads, downloads, recent activity and conflicts.
 - Adds optional per-file synchronization icons to Obsidian's Files explorer.
 - Preserves conflicting versions and offers explicit local/remote resolution.
+- Requests untransformed downloads through proxies such as Cloudflare, preserving
+  strong ETags and avoiding false version conflicts during large initial imports.
 - Keeps credentials in the **Obsidian keychain** rather than plugin settings.
 
 This is an independent plugin, not an official OpenCloud or Obsidian product.
+
+When using Cloudflare, bypass edge caching for the WebDAV routes and avoid
+browser challenges or content transformations on those routes. Downloads request
+`Accept-Encoding: identity` and `Cache-Control: no-cache, no-transform`; the plugin
+still verifies the exact strong origin ETag. It does not treat weak or missing
+validators as safe. See [the reproduced tunnel issue and tests](docs/TESTING.md#cloudflare-download-validators-in-0115).
 
 ## Install
 

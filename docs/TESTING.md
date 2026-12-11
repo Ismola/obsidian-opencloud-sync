@@ -1,10 +1,81 @@
 # Validation and observed performance
 
-Tested on **8–10 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
+Tested on **8–11 December 2026**, with Obsidian **1.15.1 on Linux**, Node 24,
 and a real OpenCloud NAS reached over HTTPS. All remote mutations were restricted
 to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory reads production directory metadata only. Production names
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
+
+## Cloudflare download validators in 0.1.15
+
+The reported initial iPad import was investigated via the actual public tunnel.
+This workstation uses split DNS: resolving the public hostname normally reached
+the NAS directly, with no Cloudflare response headers. Explicit public DNS and
+TLS hostname validation were therefore used for the tunnel checks.
+
+The real tunnel returned **HTTP 200**, `CF-Cache-Status: DYNAMIC` and a weak
+GET ETag (`W/"..."`) when Brotli compression was negotiated. PROPFIND retained
+the strong origin ETag. Version 0.1.14 rejected that mismatch as a synthetic
+HTTP 412, retried unchanged notes and could never complete their initial import.
+An identity-encoded GET returned the matching strong ETag. This reproduces a
+failure mechanism on the configured tunnel, not an observation of iPad hardware.
+It is consistent with [Cloudflare's documented ETag transformations](https://developers.cloudflare.com/cache/reference/etag-headers/).
+
+Downloads now request identity encoding and `no-cache, no-transform`, preserving
+exact strong ETag comparison and local-edit guards. A normal successful download
+still needs one request. A persistent proxy validator mismatch is described as
+a download verification failure instead of claiming the server returned 412.
+Real HTTP 412s retain their separate diagnostics and bounded retry handling.
+
+**199 automated tests** include a cold root import behind a transforming proxy,
+real concurrent edits, a server ignoring GET conditions, preserving the previous
+local bytes/baseline after missing/weak/different validators, and restart recovery.
+
+The new cold HTTP workload imports **50,000 notes in 4,432 folders**, with
+**10,000 ignored images and three independent clients**. Unlike the previous
+mixed-network workload, the initial import traverses real loopback HTTP. A
+legacy compressed GET first exercises actual Brotli transformation. All three
+clients finish with every note's bytes verified, zero conflicts and no pending
+notes; one pauses after 120 notes and resumes from persisted state. The observed
+run takes **95.6 seconds** across all clients, with approximately **1,532 MiB**
+peak RSS for the single process containing server and three in-memory vaults.
+This is not a mobile throughput/memory measurement or an emulation of iOS suspension.
+Report: [cold import](../artifacts/stress-downloads-0.1.15.json).
+
+A separate real-NAS fixture imports **96 notes into three clients through the
+public Cloudflare endpoint**, resumes one interrupted client, verifies a local
+conditional upload and propagation to the other clients, and finishes with one
+request/zero local reads per unchanged client. The run observed **453 Cloudflare
+responses**, including two deliberately compressed weak validators and **296
+identity GETs**. Its hidden fixture was removed in finally.
+Report: [real tunnel](../artifacts/live-downloads-0.1.15.json).
+
+The saved proxy collection passes **four requests and eight assertions**, exit
+code 0, through a local forwarding endpoint that routes to the public tunnel and
+retains its real ETags. The forwarder only decodes transfer compression for the
+assertions. The separate strict GET-condition diagnostic has **one failed
+assertion, exit code 1**: this NAS returns 200 even for an incorrect GET If-Match.
+The direct NAS check also returns 200, independently of Cloudflare.
+That failing result is preserved; the client independently rejects the wrong
+response ETag. It is not a passing server capability claim.
+Evidence: [client contract](../postman/collections/opencloud-download-validators),
+[passing run](../artifacts/postman-downloads.txt),
+[strict diagnostic](../postman/collections/opencloud-get-preconditions),
+[failed strict run](../artifacts/postman-get-preconditions.txt).
+
+```sh
+npm run test:downloads
+DOWNLOAD_NOTES=4000 DOWNLOAD_REPORT=artifacts/downloads-ci.json npm run test:downloads
+npm run test:downloads:live
+DISPLAY=:0 OCS_DOWNLOAD_FIXTURE=1 OCS_RETRY_FIXTURE=1 /path/to/python scripts/obsidian-live.py
+```
+
+Actual Obsidian 1.15.1 desktop completes a 96-note cold import and verifies the
+headers supplied to native requestUrl and the matching strong response ETag on a
+subsequent update. A persistent injected real HTTP 412 leaves only its note
+pending while healthy downloads continue, then recovers without resetting the
+cache. The tested bundle hash matches the release bundle. No iPad/iOS hardware
+was available. Results: [desktop report](../artifacts/obsidian-downloads.json).
 
 ## Unequal links and mixed operations in 0.1.14
 

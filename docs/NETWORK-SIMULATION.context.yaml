@@ -2,6 +2,27 @@ purpose:
   stands_in_for: OpenCloud WebDAV and per-client connection conditions, using the repository's existing indexed model behind loopback HTTP.
   unblocks: Reproducible sync-engine races, ambiguous commits, slow links and offline recovery without changing production notes.
 assumptions:
+  - id: proxy-compression-preserves-get-validator
+    status: contradicted
+    claim: The public tunnel always preserves the strong origin ETag on compressed GET responses.
+    reason: Actual Cloudflare DYNAMIC responses negotiated as Brotli contained weak ETags while PROPFIND retained the strong origin validator; the old client generated a local 412 for HTTP 200.
+    verification: On 2026-12-11 sampled production notes read-only, then used a unique synthetic fixture. Compressed GETs reproduced the mismatch. Identity/no-cache/no-transform GETs preserved strong ETags for the three-client live import and update.
+    source: https://developers.cloudflare.com/cache/reference/etag-headers/; scripts/live-downloads.ts; artifacts/live-downloads-0.1.15.json; artifacts/postman-downloads.txt
+    updated_at: '2026-12-11'
+  - id: cold-proxy-import-converges
+    status: supported
+    claim: The corrected client completes the modeled cold root import without weakening ETag validation.
+    reason: The real loopback proxy transforms a legacy probe, while the shipping GET requests avoid transformation and finish all three imports with byte equality and no pending notes.
+    verification: 50,000 notes in 4,432 folders plus 10,000 excluded images; three HTTP clients, one interrupted at 120 notes and resumed. Warm checks use one request and zero note reads.
+    source: scripts/network-fixture.ts; scripts/stress-downloads.ts; artifacts/stress-downloads-0.1.15.json; tests/downloads.test.ts
+    updated_at: '2026-12-11'
+  - id: get-checks-validator
+    status: contradicted
+    claim: The tested endpoint rejects an incorrect GET If-Match with HTTP 412.
+    reason: The strict saved diagnostic received 200 with the current strong ETag, so the client must verify the response validator independently.
+    verification: On 2026-12-11 the strict GET diagnostic ran one request and one failed assertion, retaining exit code 1. A direct NAS GET with the invalid condition also returned 200. The separate client contract passed four requests/eight assertions and requires mismatched validators to remain distinguishable.
+    source: postman/collections/opencloud-get-preconditions; artifacts/postman-get-preconditions.txt; postman/collections/opencloud-download-validators; tests/downloads.test.ts
+    updated_at: '2026-12-11'
   - id: puts-check-validators
     status: supported
     claim: The configured NAS rejected the deliberately stale conditional PUT exercised by the saved contract checks.
@@ -45,6 +66,10 @@ assumptions:
     source: scripts/network-fixture.ts; artifacts/obsidian-network.json; docs/TESTING.md
     updated_at: '2026-12-10'
 fingerprints:
+  - id: proxy-downloads-0115
+    date: '2026-12-11'
+    commit: Based on efabe069; shipping 0.1.15 changes and evidence are committed together.
+    cli: Node 24 and Postman CLI 1.74.0. The proxy model extends the existing loopback fixture; it is not a deployed Postman mock.
   - id: network-workload-0114
     date: '2026-12-10'
     commit: Based on bd45d71; shipping 0.1.14 changes and evidence are committed together.
