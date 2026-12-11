@@ -26,7 +26,7 @@ test('reset replaces divergent files, downloads missing notes and permanently re
   await engine.sync();assert.equal(engine.progress.phase,'idle',engine.progress.error);assert.equal(engine.state.recovery,undefined);
   assert.equal(local.text('Projects/one.md'),'NAS');assert.equal(local.text('Journal/2026/new.txt'),'new NAS');
   assert.equal(local.files.has('old/nested/local.txt'),false);assert.equal(local.dirs.has('old'),false);
-  assert.equal(local.text('Images/picture.png'),'image');assert.equal(local.text('manual.pdf'),'PDF');assert.equal(local.text('.obsidian/keep.md'),'config');
+  assert.equal(local.text('Images/picture.png'),'NAS image');assert.equal(local.text('manual.pdf'),'PDF');assert.equal(local.text('.obsidian/keep.md'),'config');
   assert.equal(local.files.has('remote-photo.jpg'),false);assert.equal(local.files.size,5);assert.ok(engine.state.lastRecovery);
   readOnly(remote);assert.equal(decode(remote.files.get('Projects/one.md')!),'NAS');
 });
@@ -41,6 +41,7 @@ test('reset handles existing conflicts and clears generated conflict copies afte
 
 test('recovery respects download, upload and excluded rules and disables binary backup creation',async()=>{
   const f=fixture();f.config.rules.unshift({name:'Ignore',kind:'regex',pattern:'^Private/',mode:'ignore'});
+  f.config.rules.find(rule=>rule.referencedOnly)!.mode='upload';
   f.config.rules.unshift({name:'PDF',kind:'extensions',pattern:'pdf',mode:'download'});
   const engine=f.make();f.local.set('Private/keep.md','private');f.remote.set('Private/keep.md','NAS private');
   f.local.set('paper.pdf','local PDF');f.remote.set('paper.pdf','NAS PDF');f.local.set('image.png','upload-only',true);

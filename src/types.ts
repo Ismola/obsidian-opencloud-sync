@@ -1,6 +1,6 @@
 export type Mode = 'both' | 'upload' | 'download' | 'ignore';
 export type FileSyncStatus = 'synced' | 'syncing' | 'unsynced' | 'conflict' | 'excluded';
-export interface Rule { name: string; kind: 'extensions' | 'regex'; pattern: string; mode: Mode; embeddedOnly?: boolean }
+export interface Rule { name: string; kind: 'extensions' | 'regex'; pattern: string; mode: Mode; embeddedOnly?: boolean; referencedOnly?:boolean; maxDownloadMB?:number }
 export interface Settings {
   enabled: boolean; url: string; spaceId: string; username: string; secretName: string;
   remotePath: string; pollSeconds: number; debounceMs: number; concurrency: number;
@@ -10,14 +10,14 @@ export const DEFAULTS: Settings = {
   enabled: false, url: '', spaceId: '', username: '', secretName: '', remotePath: '/Obsidian',
   pollSeconds: 2, debounceMs: 600, concurrency: 4, syncDeletions: false, remoteDeletionLimit: 0, showFileStatus: true, keepScreenAwake: true, notifySyncFailures:true,
   rules: [
-    {name: 'Notes', kind: 'extensions', pattern: 'md,txt', mode: 'both'},
-    {name: 'Embedded images', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif', mode: 'upload', embeddedOnly: true}
+    {name: 'Obsidian files', kind: 'extensions', pattern: 'md,txt,canvas,base', mode: 'both'},
+    {name: 'Referenced attachments', kind: 'extensions', pattern: 'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv', mode: 'both', referencedOnly: true, maxDownloadMB:10}
   ]
 };
 export interface RemoteEntry { path: string; etag: string; directory: boolean; size: number; id?:string }
 export interface LocalEntry { path: string; mtime: number; size: number; embedded: boolean }
 export interface Baseline { hash: string; etag: string; mtime: number; size: number; id?:string }
-export interface DirectoryCache { etag: string; children: RemoteEntry[]; dirty?:boolean }
+export interface DirectoryCache { etag: string; children: RemoteEntry[]; dirty?:boolean; attachmentNames?:string[] }
 export interface Discovery {
   pending: {path: string; expected: string}[];
   directories: Record<string, DirectoryCache | null>;
@@ -49,7 +49,11 @@ export interface LocalVault {
   removeEmptyFolder?(path:string):Promise<boolean>;
   cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
   move?(from:string,to:string,expected:Uint8Array):Promise<void>;
+  readonly referenceVersion?:number;
+  referenceLinks?():readonly FileReference[];
+  referenced?(path:string):boolean;
 }
+export interface FileReference { source:string; link:string; resolved?:string }
 export interface TransferResponse { status: number; headers: Record<string, string>; data: ArrayBuffer }
 export interface TransferRequest { url: string; method: string; headers: Record<string,string>; body?: string | ArrayBuffer }
 export type Transport = (request: TransferRequest) => Promise<TransferResponse>;

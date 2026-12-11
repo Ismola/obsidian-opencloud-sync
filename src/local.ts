@@ -1,27 +1,57 @@
 import { App, TFile, TFolder, normalizePath } from 'obsidian';
-import type { LocalEntry, LocalVault } from './types';
+import type { FileReference, LocalEntry, LocalVault } from './types';
 import { CONFLICT_DIR, generatedConflictFolder, reserved, safePath } from './rules';
 import { arrayBuffer, bytesEqual } from './util';
+import { canvasLinks,referencePath } from './references';
 
 export class ObsidianVault implements LocalVault {
   readonly applying=new Set<string>();
   private noteImages=new Map<string,Set<string>>();private references=new Map<string,number>();
+  private noteLinks=new Map<string,FileReference[]>();private linkedPaths=new Map<string,number>();
+  private flatLinks:FileReference[]|undefined;referenceVersion=0;
+  private canvasRevisions=new Map<string,number>();
   constructor(private app:App,private changed:(path:string)=>void) {}
   get excludedPrefixes():string[]{return [this.app.vault.configDir];}
-  initializeEmbeds():void {for(const file of this.app.vault.getMarkdownFiles())this.refreshEmbeds(file);}
+  async initializeEmbeds():Promise<void> {
+    for(const file of this.app.vault.getMarkdownFiles())this.refreshEmbeds(file);
+    for(const file of this.app.vault.getFiles())if(file.extension==='canvas')await this.refreshCanvas(file);
+  }
+  referenceLinks():readonly FileReference[]{return this.flatLinks??=[...this.noteLinks.values()].flat();}
+  referenced(path:string):boolean{return (this.linkedPaths.get(path)??0)>0;}
+  private resolveLink(link:string,source:string):TFile|null {
+    const path=referencePath(link);if(!path)return null;
+    if(path.startsWith('/')){const file=this.app.vault.getAbstractFileByPath(path.slice(1));return file instanceof TFile?file:null;}
+    return this.app.metadataCache.getFirstLinkpathDest(path,source);
+  }
+  private updateLinks(file:TFile,links:string[]):void {
+    const next=links.filter(link=>!!referencePath(link)).map(link=>{const resolved=this.resolveLink(link,file.path)?.path;return {source:file.path,link,...(resolved?{resolved}:{})};});
+    const previous=this.noteLinks.get(file.path)??[];if(JSON.stringify(previous)===JSON.stringify(next))return;
+    for(const path of new Set(previous.map(ref=>ref.resolved).filter((p):p is string=>!!p))){const n=(this.linkedPaths.get(path)??1)-1;if(n)this.linkedPaths.set(path,n);else this.linkedPaths.delete(path);}
+    for(const path of new Set(next.map(ref=>ref.resolved).filter((p):p is string=>!!p))){this.linkedPaths.set(path,(this.linkedPaths.get(path)??0)+1);this.changed(path);}
+    this.noteLinks.set(file.path,next);this.flatLinks=undefined;this.referenceVersion++;this.changed(file.path);
+  }
+  async refreshCanvas(file:TFile):Promise<void> {
+    if(!this.allowed(file.path))return;
+    const path=file.path,revision=(this.canvasRevisions.get(path)??0)+1;this.canvasRevisions.set(path,revision);
+    try {const links=canvasLinks(await this.app.vault.cachedRead(file));if(this.canvasRevisions.get(path)===revision&&this.app.vault.getAbstractFileByPath(path)===file)this.updateLinks(file,links);}catch{/* A partial editor write is retried on its next modify event. */}
+  }
   refreshEmbeds(file:TFile):void {
+    if(!this.allowed(file.path))return;
     const previous=this.noteImages.get(file.path)??new Set<string>();
     const next=new Set<string>();
     for(const embed of this.app.metadataCache.getFileCache(file)?.embeds??[]) {
-      const dest=this.app.metadataCache.getFirstLinkpathDest(embed.link,file.path);if(dest)next.add(dest.path);
+      const dest=this.resolveLink(embed.link,file.path);if(dest)next.add(dest.path);
     }
     for(const path of previous)if(!next.has(path)) {const count=(this.references.get(path)??1)-1;if(count)this.references.set(path,count);else this.references.delete(path);}
     for(const path of next)if(!previous.has(path)) {this.references.set(path,(this.references.get(path)??0)+1);this.changed(path);}
     this.noteImages.set(file.path,next);
+    const cache=this.app.metadataCache.getFileCache(file);this.updateLinks(file,[...(cache?.embeds??[]),...(cache?.links??[]),...(cache?.frontmatterLinks??[]),...(cache?.referenceLinks??[])].map(link=>link.link));
   }
   forgetNote(path:string):void {
     for(const image of this.noteImages.get(path)??[]) {const count=(this.references.get(image)??1)-1;if(count)this.references.set(image,count);else this.references.delete(image);}
     this.noteImages.delete(path);
+    const links=this.noteLinks.get(path);if(links){for(const target of new Set(links.map(ref=>ref.resolved).filter((p):p is string=>!!p))){const n=(this.linkedPaths.get(target)??1)-1;if(n)this.linkedPaths.set(target,n);else this.linkedPaths.delete(target);}this.noteLinks.delete(path);this.flatLinks=undefined;this.referenceVersion++;}
+    this.canvasRevisions.set(path,(this.canvasRevisions.get(path)??0)+1);
   }
   embedded(path:string):boolean{return (this.references.get(path)??0)>0;}
   private allowed(path:string):boolean {return !reserved(path)&&path!==this.app.vault.configDir&&!path.startsWith(this.app.vault.configDir+'/');}
@@ -42,7 +72,7 @@ export class ObsidianVault implements LocalVault {
       if(existing&&!(existing instanceof TFile))throw new Error('A folder occupies the note path.');
       if(expected===null&&existing)throw new Error('A local file appeared during download; retrying.');
       if(existing instanceof TFile) {
-        if(/\.(md|txt)$/i.test(path)) {
+        if(/\.(md|txt|canvas|base)$/i.test(path)) {
           const text=new TextDecoder('utf-8',{fatal:true}).decode(data);
           await this.app.vault.process(existing,current=>{
             if(expected&&!bytesEqual(new TextEncoder().encode(current),expected))throw new Error('The note changed during download; retrying.');

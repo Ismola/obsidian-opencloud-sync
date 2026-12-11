@@ -13,8 +13,10 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
   request, regardless of the number of cached notes.
 - Transfers discovered notes before the full initial folder scan finishes,
   shows discovery progress, and resumes validated checkpoints after pausing.
-- Synchronizes `.md` and `.txt` in both directions by default.
-- Uploads locally embedded images without downloading images already on the NAS.
+- Synchronizes `.md`, `.txt`, `.canvas` and `.base` in both directions by default.
+- Uploads and downloads attachments referenced by notes or Canvas, with a default
+  10 MB per-file download limit and an extension allowlist. Unreferenced NAS
+  images, audio, videos and PDFs stay on the NAS.
 - Lets you create ordered extension or regular-expression rules with **both
   ways**, **upload only**, **download only**, and **exclude** directions.
 - Shows progress, request counts, uploads, downloads, recent activity and conflicts.
@@ -79,7 +81,8 @@ Use **Reset local from NAS** in the dashboard or settings when you want to disca
 local changes and rebuild synchronization from the NAS. The confirmation explains
 that this **permanently replaces local files and deletes local-only files, without
 backups or local trash**. It applies to **Both ways** and **Download only** rules;
-excluded files, upload-only images and Obsidian settings remain in place.
+excluded files, upload-only files and Obsidian settings remain in place. Attachment
+reference and download-size filters also apply during recovery.
 The recovery itself sends only metadata requests and downloads to the NAS.
 
 The button stops current work, clears the discovery cache and rebuilds it. No
@@ -100,7 +103,7 @@ Small icons beside each file show its OpenCloud state:
 | Animated arrows | This file is transferring |
 | Amber cloud with a slash | Not synchronized or awaiting verification |
 | Warning triangle | Conflict requiring a choice in the dashboard |
-| Gray minus | Excluded by file rules, including unreferenced upload-only images |
+| Gray minus | Excluded by file rules, including unreferenced attachments |
 
 Hover over an icon for its text label. The indicators use cached sync metadata;
 they make no additional NAS requests and do not read or hash file contents.
@@ -113,7 +116,7 @@ It changes the display without changing which files synchronize.
 
 ![Per-file OpenCloud status in the Files explorer](docs/images/explorer-file-status.png)
 
-## Rules and images
+## Rules and referenced attachments
 
 Rules are evaluated in order; the **first match wins**. Everything unmatched is
 excluded. Extensions are case-insensitive and comma-separated. Regexes match
@@ -122,17 +125,39 @@ supported; backreferences, lookbehind and repeated groups are rejected.
 
 | Match | Direction | Result |
 | --- | --- | --- |
-| Extensions `md,txt` | Both ways | Default note synchronization |
-| Extensions `png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif` | Upload only + embedded only | Default image behavior |
+| Extensions `md,txt,canvas,base` | Both ways | Default notes and core-plugin data |
+| Image, PDF, audio and video extensions | Both ways + referenced only + 10 MB download limit | Default attachment behavior |
+| Extensions `png,jpg` | Upload only + embedded only | Optional previous image policy |
 | Regex `^Photos/` placed first | Exclude | Skips that entire remote subtree |
 | Regex `\.(md\|txt)$` | Both ways | Alternative note rule |
 | Regex `^Reference/` | Download only | Bring matching remote files to this vault |
 
-The **embedded only** option recognizes Markdown embeds through Obsidian's
-metadata cache. Images already on the NAS are not automatically downloaded,
-compared by downloading their contents, or deleted because they are absent
-locally. An image present only on the NAS will not render on another client
-until you obtain a local copy separately.
+Enable **Only referenced files** on a rule to sync attachments used in Markdown
+links, embeds or frontmatter links, or Canvas file cards, group backgrounds and
+text-card links. Newly downloaded notes can therefore bring their missing NAS
+attachments automatically. Extension/regex matching still uses the first matching
+rule, so an earlier exclusion or upload-only policy wins. Ordinary links count;
+an attachment does not need to be embedded visually.
+
+**Maximum download size (MB)** defaults to **10** for the attachment rule
+(10 × 1,024 × 1,024 bytes per file). Set **0** for unlimited. The limit applies to
+downloads, not uploads. Files above the limit remain on the NAS without blocking
+notes; raising the limit fetches eligible files on the next check. Edit the rule's
+extension list to allow other types such as ZIP, or use separate rules for
+different size limits. Explicit upload-only rules continue to prevent downloads.
+
+Relative, vault-root and percent-encoded paths, fragments and wiki aliases are
+supported. A missing short filename is resolved against compact NAS names;
+equally near ambiguous matches are skipped rather than guessed. External URLs
+and links escaping the vault are never fetched. Removing a reference stops its
+automatic transfers and preserves both copies. This feature does not evaluate
+computed Base formulas, arbitrary HTML or links inside TXT files.
+
+Old unmodified default policies are upgraded automatically. Custom rules keep
+their order/directions, with a core-file fallback if space permits. Use **Restore
+default rules** or enable the reference filter in your own attachment rule to
+adopt the new policy with a custom setup. Filter changes preserve existing sync
+baselines/conflicts; changing a size limit does not reset note synchronization.
 
 Internal dot folders, the vault configuration directory, and
 `OpenCloud sync conflicts/` are always excluded. Files inside excluded folders
@@ -260,8 +285,9 @@ and maximum concurrent operations **4**. These can be changed in settings.
 - Choosing `/` means inspecting every non-excluded folder to find notes, even
   folders that happen to contain only images. Extension filters limit file
   transfers; a path exclusion such as `^Photos/` also skips that folder tree.
-  Excluded NAS files and remote-only upload images are not retained in the
-  global file cache.
+  Unselected NAS attachments retain only compact names for missing-link resolution;
+  their full metadata/bodies are not retained in the global synchronized-file index.
+  Previously synchronized attachments keep their baselines when a link is removed.
 - Changes made directly on the NAS filesystem must first be detected by
   OpenCloud and reflected in its folder ETags. This plugin cannot detect changes
   the server itself has not indexed.
@@ -326,6 +352,9 @@ at a real vault. Fixtures are left in the test folder for review.
 The real Obsidian desktop test is `scripts/obsidian-live.py`. It needs Python
 `requests` and `websocket-client`, an installed `obsidian` executable, and a GUI
 session. It creates a separate app profile and vault under ignored directories.
+`OCS_ATTACHMENT_FIXTURE=1` checks native link syntax, Canvas/Bases, size limits
+and core-note priority against a unique synthetic NAS fixture. The separate
+`npm run test:attachments` runs the 50,000-note/three-client HTTP workload.
 See [AGENTS.md](AGENTS.md) for repository rules.
 
 ## License

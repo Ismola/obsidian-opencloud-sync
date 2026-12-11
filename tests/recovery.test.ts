@@ -174,7 +174,7 @@ test('missing upload validators never cause a verification download of an upload
   const transport:Transport=async request=>{
     const response=await remote.transport(request);if(request.method==='MOVE'||request.method==='PUT')response.headers={};return response;
   };
-  const engine=new SyncEngine(settings(),'fake',local,transport,undefined,async()=>{});await engine.sync();
+  const config=settings();config.rules[1]!.mode='upload';const engine=new SyncEngine(config,'fake',local,transport,undefined,async()=>{});await engine.sync();
   assert.equal(engine.progress.phase,'error');assert.match(engine.progress.error,/Verification downloads are disabled/);
   assert.equal(remote.calls.some(c=>c.method==='GET'&&c.path==='image.png'),false);
 });

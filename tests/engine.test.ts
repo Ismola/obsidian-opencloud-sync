@@ -61,7 +61,7 @@ test('a failed transfer leaves the file unsynchronized instead of stuck in progr
   await engine.sync();assert.equal(engine.progress.phase,'error');assert.equal(engine.fileStatus((await local.stat('note.txt'))!),'unsynced');
 });
 
-test('default rules are MD/TXT both ways and embedded images upload only',()=>{
+test('default rules sync core files and select referenced attachments without bulk downloads',()=>{
   const rules=new Rules(settings().rules);
   assert.equal(rules.mode('Notes/note.MD'),'both');assert.equal(rules.mode('plain.txt'),'both');
   assert.equal(rules.download('photo.png'),false);assert.equal(rules.upload('photo.png',true),true);assert.equal(rules.upload('photo.png',false),false);
@@ -142,7 +142,7 @@ test('an edit during conflict resolution retains the conflict and its auxiliary 
   assert.equal(local.text(previous.copyPath),'remote');assert.equal(local.text(pending.copyPath),'remote');
 });
 test('upload-only image collision never downloads bytes',async()=>{
-  const {engine,local,remote}=fixture();local.set('same.png','local',true);remote.set('same.png','remote');await success(engine);
+  const config=settings();config.rules[1]!.mode='upload';const {engine,local,remote}=fixture(undefined,config);local.set('same.png','local',true);remote.set('same.png','remote');await success(engine);
   assert.ok(engine.state.conflicts['same.png']);assert.equal(remote.calls.some(c=>c.method==='GET'&&c.path==='same.png'),false);assert.equal(local.text('same.png'),'local');
 });
 test('a local edit during download becomes a conflict instead of being overwritten',async()=>{

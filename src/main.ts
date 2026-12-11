@@ -9,6 +9,7 @@ import { Rules } from './rules';
 import { ExplorerStatus } from './explorer';
 import { FailureAlerts } from './alerts';
 import { SyncStoppedError } from './util';
+import { sameRemoteTarget,upgradedSettings } from './settings-data';
 
 export default class OpenCloudSync extends Plugin {
   settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
@@ -29,7 +30,7 @@ export default class OpenCloudSync extends Plugin {
   private get recoveryPath():string{return this.statePath.replace(/\.json$/,'.recovery.json');}
   async onload():Promise<void> {
     const savedSettings=await this.loadData() as Partial<Settings>|null;
-    this.settings={...structuredClone(DEFAULTS),...savedSettings};
+    this.settings=upgradedSettings(savedSettings);
     this.status=this.addStatusBarItem();this.status.addClass('opencloud-sync-status');
     this.status.setText('OpenCloud: paused');this.registerDomEvent(this.status,'click',()=>void this.openStatus());
     this.registerView(VIEW_TYPE,leaf=>new SyncStatusView(leaf,this));
@@ -40,8 +41,8 @@ export default class OpenCloudSync extends Plugin {
     this.addSettingTab(new SyncSettingsTab(this.app,this));
     this.local=new ObsidianVault(this.app,path=>this.changed(path));
     this.explorer=this.addChild(new ExplorerStatus(this));
-    this.registerEvent(this.app.vault.on('create',file=>{if(file instanceof TFile)this.changed(file.path);}));
-    this.registerEvent(this.app.vault.on('modify',file=>{if(file instanceof TFile)this.changed(file.path);}));
+    this.registerEvent(this.app.vault.on('create',file=>{if(file instanceof TFile){this.changed(file.path);if(file.extension==='canvas')void this.local.refreshCanvas(file);}}));
+    this.registerEvent(this.app.vault.on('modify',file=>{if(file instanceof TFile){this.changed(file.path);if(file.extension==='canvas')void this.local.refreshCanvas(file);}}));
     this.registerEvent(this.app.vault.on('delete',file=>{
       this.local.forgetNote(file.path);
       if(file instanceof TFile)this.changed(file.path);
@@ -49,13 +50,13 @@ export default class OpenCloudSync extends Plugin {
     }));
     this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{
       this.local.forgetNote(oldPath);this.changed(oldPath);
-      if(file instanceof TFile){this.changed(file.path);if(file.extension==='md')this.local.refreshEmbeds(file);}
-      else if(file instanceof TFolder){for(const child of this.app.vault.getFiles())if(child.path.startsWith(file.path+'/'))this.changed(child.path);for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(oldPath+'/'))this.changed(path);}
+      if(file instanceof TFile){this.changed(file.path);if(file.extension==='md')this.local.refreshEmbeds(file);if(file.extension==='canvas')void this.local.refreshCanvas(file);}
+      else if(file instanceof TFolder){for(const child of this.app.vault.getFiles())if(child.path.startsWith(file.path+'/')){this.local.forgetNote(oldPath+child.path.slice(file.path.length));this.changed(child.path);if(child.extension==='md')this.local.refreshEmbeds(child);if(child.extension==='canvas')void this.local.refreshCanvas(child);}for(const path of Object.keys(this.engine?.state.baselines??{}))if(path.startsWith(oldPath+'/'))this.changed(path);}
     }));
     this.registerEvent(this.app.metadataCache.on('changed',file=>{if(file.extension==='md')this.local.refreshEmbeds(file);}));
     this.registerEvent(this.app.metadataCache.on('resolve',file=>{if(file.extension==='md')this.local.refreshEmbeds(file);}));
     this.app.workspace.onLayoutReady(()=>{
-      this.local.initializeEmbeds();void this.start().catch(error=>this.showError(error));
+      void this.local.initializeEmbeds().then(()=>this.start()).catch(error=>this.showError(error));
     });
     this.registerDomEvent(document,'visibilitychange',()=>{if(!document.hidden)void this.syncNow();});
     this.registerDomEvent(window,'online',()=>void this.syncNow());
@@ -72,7 +73,7 @@ export default class OpenCloudSync extends Plugin {
       const marker=JSON.parse(await this.app.vault.adapter.read(this.recoveryPath)) as {target:string;startedAt:number};
       if(typeof marker.target!=='string'||!Number.isFinite(marker.startedAt))throw new Error('Invalid recovery marker. Use Reset local from NAS to restart recovery.');
       this.recoveryBarrier=marker.target;
-      if(marker.target===targetKey(this.settings)) {
+      if(sameRemoteTarget(marker.target,targetKey(this.settings))) {
         const restored=state?.target===marker.target?state:emptyState(marker.target);
         // If the cache says completed but the commit was interrupted, replay
         // recovery safely rather than starting ordinary uploads.

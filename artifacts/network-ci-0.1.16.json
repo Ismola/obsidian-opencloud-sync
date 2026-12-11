@@ -1,0 +1,1370 @@
+{
+  "version": "0.1.16",
+  "notes": 4000,
+  "clients": 8,
+  "initialIgnoredFiles": 20000,
+  "bulkCreated": 240,
+  "bulkDeleted": 120,
+  "folders": 2065,
+  "maxNoteFolderDepth": 11,
+  "timeScale": 0.03,
+  "profiles": [
+    {
+      "name": "fiber",
+      "rttMs": 0.03,
+      "bytesPerSecond": 0,
+      "injected": {},
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "wifi",
+      "rttMs": 0.44999999999999996,
+      "bytesPerSecond": 69905066.66666667,
+      "injected": {
+        "overload": 4
+      },
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "slow-mobile",
+      "rttMs": 2.4,
+      "bytesPerSecond": 8738133.333333334,
+      "injected": {},
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "unstable-mobile",
+      "rttMs": 1.05,
+      "bytesPerSecond": 17476266.666666668,
+      "injected": {
+        "disconnect_before_server": 7,
+        "truncated_body": 6
+      },
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "lost-acknowledgements",
+      "rttMs": 0.12,
+      "bytesPerSecond": 34952533.333333336,
+      "injected": {
+        "disconnect_after_commit": 12
+      },
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "offline-long",
+      "rttMs": 0.6,
+      "bytesPerSecond": 34952533.333333336,
+      "injected": {},
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "flapping",
+      "rttMs": 0.75,
+      "bytesPerSecond": 17476266.666666668,
+      "injected": {
+        "disconnect_before_server": 4,
+        "offline": 1
+      },
+      "maximumConcurrentRequests": 4
+    },
+    {
+      "name": "observer",
+      "rttMs": 0.06,
+      "bytesPerSecond": 0,
+      "injected": {},
+      "maximumConcurrentRequests": 4
+    }
+  ],
+  "rounds": [
+    {
+      "name": "prime_large_complex_vault_0",
+      "elapsedMs": 7710,
+      "requests": [
+        5378,
+        5378,
+        5378,
+        5378,
+        5378,
+        5378,
+        5378,
+        5378
+      ],
+      "localReads": [
+        4000,
+        4000,
+        4000,
+        4000,
+        4000,
+        4000,
+        4000,
+        4000
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "warm_http",
+      "elapsedMs": 39,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "import_working_project_0",
+      "elapsedMs": 1255,
+      "requests": [
+        424,
+        424,
+        424,
+        424,
+        424,
+        424,
+        424,
+        424
+      ],
+      "localReads": [
+        360,
+        360,
+        360,
+        360,
+        360,
+        360,
+        360,
+        360
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "move_edit_create_with_bad_links",
+      "elapsedMs": 1758,
+      "requests": [
+        193,
+        228,
+        193,
+        49,
+        52,
+        0,
+        43,
+        90
+      ],
+      "localReads": [
+        120,
+        1236,
+        120,
+        31,
+        23,
+        0,
+        31,
+        34
+      ],
+      "moves": [
+        0,
+        360,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        1,
+        1,
+        0,
+        1,
+        2
+      ],
+      "phases": [
+        "retrying",
+        "idle",
+        "retrying",
+        "error",
+        "error",
+        "idle",
+        "error",
+        "retrying"
+      ],
+      "pending": [
+        384,
+        0,
+        384,
+        15,
+        21,
+        20,
+        9,
+        360
+      ]
+    },
+    {
+      "name": "flapping_client_disconnects",
+      "elapsedMs": 457,
+      "requests": [
+        49,
+        1,
+        49,
+        12,
+        225,
+        0,
+        0,
+        127
+      ],
+      "localReads": [
+        30,
+        0,
+        30,
+        0,
+        1236,
+        0,
+        0,
+        1171
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        360,
+        0,
+        0,
+        360
+      ],
+      "persists": [
+        2,
+        0,
+        2,
+        1,
+        2,
+        0,
+        1,
+        2
+      ],
+      "phases": [
+        "retrying",
+        "idle",
+        "retrying",
+        "error",
+        "retrying",
+        "idle",
+        "error",
+        "idle"
+      ],
+      "pending": [
+        384,
+        0,
+        384,
+        15,
+        3,
+        20,
+        9,
+        0
+      ]
+    },
+    {
+      "name": "settle_connected_0",
+      "elapsedMs": 820,
+      "requests": [
+        1,
+        1,
+        1,
+        840,
+        1,
+        0,
+        0,
+        6
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        1802,
+        0,
+        0,
+        0,
+        1
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        360,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        1
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "error",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        9,
+        0
+      ]
+    },
+    {
+      "name": "restart_and_reconnect_everyone_0",
+      "elapsedMs": 1340,
+      "requests": [
+        26,
+        26,
+        26,
+        1,
+        26,
+        858,
+        845,
+        26
+      ],
+      "localReads": [
+        15,
+        15,
+        15,
+        0,
+        15,
+        1782,
+        1799,
+        15
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        352,
+        360,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        0,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "converge_resolved_conflicts_0",
+      "elapsedMs": 905,
+      "requests": [
+        94,
+        94,
+        94,
+        94,
+        94,
+        64,
+        80,
+        94
+      ],
+      "localReads": [
+        33,
+        33,
+        33,
+        33,
+        33,
+        0,
+        24,
+        33
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "mix_local_moves_and_both_sided_deletes_0",
+      "elapsedMs": 814,
+      "requests": [
+        284,
+        58,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "localReads": [
+        160,
+        24,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "retrying",
+        "retrying",
+        "retrying",
+        "retrying",
+        "retrying",
+        "retrying",
+        "retrying"
+      ],
+      "pending": [
+        0,
+        40,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "mix_local_moves_and_both_sided_deletes_1",
+      "elapsedMs": 1073,
+      "requests": [
+        22,
+        207,
+        143,
+        143,
+        143,
+        143,
+        143,
+        143
+      ],
+      "localReads": [
+        0,
+        96,
+        112,
+        112,
+        112,
+        112,
+        112,
+        112
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "propagate_final_deletions_0",
+      "elapsedMs": 613,
+      "requests": [
+        62,
+        22,
+        62,
+        62,
+        62,
+        62,
+        62,
+        62
+      ],
+      "localReads": [
+        40,
+        0,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "truncated_body_batch_0",
+      "elapsedMs": 632,
+      "requests": [
+        68,
+        68,
+        68,
+        32,
+        68,
+        68,
+        68,
+        68
+      ],
+      "localReads": [
+        64,
+        64,
+        64,
+        24,
+        64,
+        64,
+        64,
+        64
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "error",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        40,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "truncated_body_batch_1",
+      "elapsedMs": 79,
+      "requests": [
+        1,
+        1,
+        1,
+        45,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        38,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "retrying",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "finish_interrupted_bodies_0",
+      "elapsedMs": 37,
+      "requests": [
+        1,
+        1,
+        1,
+        5,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "import_large_nested_batch_0",
+      "elapsedMs": 5717,
+      "requests": [
+        1284,
+        1284,
+        1284,
+        1284,
+        1284,
+        1284,
+        1284,
+        1284
+      ],
+      "localReads": [
+        240,
+        240,
+        240,
+        240,
+        240,
+        240,
+        240,
+        240
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        3,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "mass_folder_move_and_delete_half_the_subtrees_0",
+      "elapsedMs": 637,
+      "requests": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        0,
+        5,
+        5
+      ],
+      "localReads": [
+        480,
+        480,
+        480,
+        480,
+        480,
+        0,
+        480,
+        480
+      ],
+      "moves": [
+        120,
+        120,
+        120,
+        120,
+        120,
+        0,
+        120,
+        120
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "restart_offline_client_after_mass_deletion_0",
+      "elapsedMs": 290,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        97,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        483,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        120,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "converge_new_note_from_deleted_ancestor_0",
+      "elapsedMs": 366,
+      "requests": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        1,
+        6,
+        6
+      ],
+      "localReads": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        0,
+        2,
+        2
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "recover_after_hung_response_and_restart_0",
+      "elapsedMs": 426,
+      "requests": [
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        3
+      ],
+      "localReads": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        3
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "final_warm_http",
+      "elapsedMs": 21,
+      "requests": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "localReads": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "moves": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "persists": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "phases": [
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle",
+        "idle"
+      ],
+      "pending": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "elapsedMs": 28065,
+  "peakRssMiB": 889,
+  "passed": true,
+  "limitations": [
+    "Synthetic WebDAV model behind real loopback HTTP, not NAS capacity or OS packet loss.",
+    "Initial large import is primed without network delays; recorded profile phases use HTTP.",
+    "Latency and byte-rate are injected in the server; mobile hardware is not tested.",
+    "All names and contents are synthetic."
+  ]
+}

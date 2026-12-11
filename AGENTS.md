@@ -6,8 +6,24 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 
 ## Scope and performance
 
-- Default policy: Markdown and TXT synchronize both ways; note-embedded local
-  images upload only. Remote images must never be downloaded automatically.
+- Default policy: MD, TXT, Canvas and Bases synchronize both ways. Referenced
+  attachments synchronize both ways with a 10 MiB download limit and an extension
+  allowlist. Never automatically download unrelated NAS media. User upload-only
+  and exclusion rules remain authoritative; removing a link never deletes assets.
+- Keep compact per-directory attachment names, not full metadata for all NAS
+  assets. Resolve references from cached Markdown links/embeds/frontmatter and
+  changed Canvas cards/backgrounds/text. Refuse external/escaping links and ties
+  between equally near missing basenames. Warm polls do not rebuild the index,
+  read notes, or rewrite state. Size filters apply before GET and after receiving
+  its body; uploads retain their independent direction policy.
+- Filter changes on the same endpoint/root/account preserve baselines, conflicts,
+  pending work and recovery barriers. Refresh metadata membership as needed;
+  changing a size limit alone must not discard/rebuild the note cache.
+- Large known transfers use bounded size-aware deadlines (30–300 seconds).
+  Preserve immediate Pause. At default concurrency reserve capacity for core
+  edits and newly referenced local uploads during attachment downloads. A
+  temporary metadata observer can fetch core updates, never apply moves or
+  inferred deletions; leave those to ordinary complete discovery.
 - Keep a persistent directory ETag cache. An unchanged remote tree takes one
   Depth: 0 PROPFIND, not a recursive listing. Reconcile local changes from vault
   events and a startup stat comparison. Do not hash every note on every poll.
@@ -160,3 +176,13 @@ nonzero and preserves the evidence; it is not a required passing CI test.
 Keep normal DELETE per the user's instruction, fresh preflight validators and
 no blind retries, but never claim atomic conditional deletion on this server.
 See docs/NETWORK-SIMULATION.context.yaml and docs/TESTING.md.
+
+## Referenced attachment workload
+
+`npm run test:attachments` uses 50,000 notes, 4,003 attachments with real differing
+body sizes (including 10 MiB boundaries), 6,000 unreferenced images and three
+clients over actual loopback HTTP. It covers reference declarations, offline
+restart, truncated downloads, NAS moves, policy changes preserving note state,
+and create/move/delete while an attachment response is held. Native syntax is
+verified separately with OCS_ATTACHMENT_FIXTURE=1 in scripts/obsidian-live.py;
+the model's declared metadata is not evidence of Obsidian parsing a syntax.

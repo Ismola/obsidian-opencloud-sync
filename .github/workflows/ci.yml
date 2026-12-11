@@ -20,6 +20,7 @@ jobs:
       - run: MOVE_STRESS_NOTES=4000 MOVE_STRESS_CLIENTS=3 MOVE_STRESS_REPORT=artifacts/stress-moves-ci.json npm run test:moves
       - run: NETWORK_NOTES=4000 NETWORK_MUTATIONS=240 NETWORK_TIME_SCALE=0.03 NETWORK_REPORT=artifacts/network-ci.json npm run test:network
       - run: DOWNLOAD_NOTES=4000 DOWNLOAD_REPORT=artifacts/downloads-ci.json npm run test:downloads
+      - run: ATTACHMENT_NOTES=2000 ATTACHMENT_FILES=400 ATTACHMENT_REPORT=artifacts/attachments-ci.json npm run test:attachments
       - run: npm run build
       - name: Check runtime has no Node imports
         run: node scripts/check-bundle.mjs

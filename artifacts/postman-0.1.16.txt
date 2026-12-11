@@ -1,0 +1,103 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+OpenCloud synchronization safeguards
+
+Root root-before
+
+  PROPFIND https://cloud.example.com/test/ [207 Multi-Status, 1.57 KB, 1492 ms]
+  Pass  Metadata returns 207
+  Pass  Root ETag exists
+
+Root write-nested-note
+
+  PUT https://cloud.example.com/test/nested/probe.md [201 Created, 1.16 KB, 405 ms]
+  Pass  Note saved
+
+Root root-after
+
+  PROPFIND https://cloud.example.com/test/ [207 Multi-Status, 1.57 KB, 334 ms]
+  Pass  Metadata returns 207
+  Pass  Ancestor ETag changed
+
+Root read-txt
+
+  GET https://cloud.example.com/test/remote.txt [200 OK, 1.37 KB, 390 ms]
+  Pass  TXT readable
+  Pass  TXT intact
+
+Root reject-stale-update
+
+  PUT https://cloud.example.com/test/nested/probe.md [412 Precondition Failed, 906 B, 289 ms]
+  Pass  Stale update refused
+
+Root reject-overwriting-move
+
+  MOVE https://cloud.example.com/test/stage.md [412 Precondition Failed, 906 B, 294 ms]
+  Pass  Atomic create refuses existing target
+
+Root verify-preserved-note
+
+  GET https://cloud.example.com/test/nested/probe.md [200 OK, 1.41 KB, 300 ms]
+  Pass  Original note readable
+  Pass  Rejected writes preserved note
+
+Root delete-note
+
+  DELETE https://cloud.example.com/test/remote.txt [204 No Content, 913 B, 310 ms]
+  Pass  Normal WebDAV deletion returns 204
+
+Root verify-deleted-note
+
+  PROPFIND https://cloud.example.com/test/remote.txt [404 Not Found, 1.14 KB, 295 ms]
+  Pass  Deleted note is absent from its original NAS location
+
+Root write-validator-stage
+
+  PUT https://cloud.example.com/test/validator-stage.md [201 Created, 1.16 KB, 382 ms]
+  Pass  Staged write accepted
+  -
+  | 'PUT validator present:', true
+  -
+  Pass  Write validator is strong when provided
+
+Root move-validator-stage
+
+  MOVE https://cloud.example.com/test/validator-stage.md [201 Created, 1.14 KB, 324 ms]
+  Pass  Safe staged creation accepted
+  -
+  | 'MOVE validator present:', true
+  -
+  Pass  Move validator is strong when provided
+
+Root read-validator-final
+
+  GET https://cloud.example.com/test/validator-final.md [200 OK, 1.39 KB, 378 ms]
+  Pass  Moved note is readable
+  Pass  Moved bytes and read validator are correct
+  -
+  | 'Stage/read validator unchanged:', true
+  -
+
+---------------------------------------------------------------------------
+|                         |              executed |                failed |
+--------------------------+-----------------------+------------------------
+|              iterations |                     1 |                     0 |
+--------------------------+-----------------------+------------------------
+|                requests |                    12 |                     0 |
+--------------------------+-----------------------+------------------------
+|            test-scripts |                    12 |                     0 |
+--------------------------+-----------------------+------------------------
+|      prerequest-scripts |                     0 |                     0 |
+--------------------------+-----------------------+------------------------
+|              assertions |                    19 |                     0 |
+---------------------------------------------------------------------------
+| total run duration: 5.4 s                                               |
+---------------------------------------------------------------------------
+| total data received: 1.16 KB (approx)                                   |
+---------------------------------------------------------------------------
+| average response time: 433 ms [min: 289 ms, max: 1492 ms, s.d.: 321 ms] |
+---------------------------------------------------------------------------

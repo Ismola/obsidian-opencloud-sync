@@ -6,6 +6,72 @@ to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory r
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
 
+## Referenced attachments and core documents in 0.1.16
+
+The default bilateral document rule now includes MD, TXT, Canvas and Bases.
+The default attachment rule selects referenced image, PDF, audio and video files
+up to 10 MiB per download; uploads have no size cap. Ordered exclusions and custom
+upload-only policies remain authoritative. Changing filters on the same remote
+target preserves note baselines, conflicts and recovery barriers. Removing a
+reference does not authorize deleting either copy.
+
+**223 automated tests passed.** Attachment checks cover every default extension,
+zero bytes and exact size boundaries, reference ambiguity and escaping paths,
+Canvas literal paths, filter upgrades, preserved custom rules, oversized responses
+with incorrect metadata, and isolated attachment failures. Held downloads verify
+that local note edits, newly referenced recordings and remote core-document
+updates continue. Moves/deletions observed during attachment transfers wait for
+ordinary authoritative discovery, preserving offline edits.
+
+The large workload uses **50,000 notes, 4,003 binary assets, 6,000 unreferenced
+images and three clients** in over 5,000 nested folders. Actual byte buffers range
+from zero to 10 MiB + 1, rather than merely reporting large metadata sizes.
+The model exercises 22 allowed attachment formats plus excluded ZIP/EXE files,
+disconnects, truncated downloads, offline restart, NAS moves and concurrent
+creates/moves/deletions. It verifies final bytes, selection and empty pending
+queues. Changing the size limit preserves note baselines. Every warm client
+uses one request, zero note/reference reads and zero state writes.
+
+The fixture supplies declared cached references; it does not parse Markdown and
+does not prove native Obsidian syntax support. Native parsing is checked
+separately by `OCS_ATTACHMENT_FIXTURE=1` in `scripts/obsidian-live.py`, including
+wiki links/embeds, aliases, fragments, percent-encoded relative/root paths,
+frontmatter and reference definitions, and Canvas file/background/text cards.
+Binary fixture bodies test transfer and filtering, not media decoding/rendering.
+
+Reports: [large attachment workload](../artifacts/stress-attachments-0.1.16.json),
+[CI attachment workload](../artifacts/attachments-ci-0.1.16.json),
+[network regression](../artifacts/network-ci-0.1.16.json),
+[cold download regression](../artifacts/downloads-ci-0.1.16.json).
+The native report records the SHA-256 of the bundle copied into the test vault:
+[Obsidian attachment checks](../artifacts/obsidian-attachments.json).
+Physical Android/iOS hardware has not been exercised.
+
+The final native run verified all 30 selected attachment files byte for byte,
+including exact 10 MiB and 10 MiB minus one boundaries. Over-limit, unreferenced,
+blocked-extension and wrong nearby Canvas-root matches were never downloaded.
+Normal MD/TXT transfers, image upload, conflict preservation/resolution, normal
+DELETE and NAS deletion propagation passed. A 120-note nested NAS folder move
+used zero GETs and retained Obsidian file objects; an offline edit followed a
+second move across plugin reload. A local note update reached the NAS in about
+1.3 seconds while an attachment GET remained deliberately held. Canvas/Base
+updates, referenced local audio upload and the new filter controls were checked.
+The final successful run followed an earlier fixture-preparation connection
+interruption; that interruption was not relabeled as a plugin test pass.
+
+Saved live WebDAV regression: **12 requests, 19 assertions, zero failures**.
+Sanitized result: [0.1.16 contract checks](../artifacts/postman-0.1.16.txt).
+
+Rerun after `npm run build`:
+
+```sh
+npm run check
+npm test
+npm run test:attachments
+ATTACHMENT_NOTES=2000 ATTACHMENT_FILES=400 npm run test:attachments
+OCS_ATTACHMENT_FIXTURE=1 OCS_MOVE_FIXTURE=1 OCS_DELETE_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 python scripts/obsidian-live.py
+```
+
 ## Cloudflare download validators in 0.1.15
 
 The reported initial iPad import was investigated via the actual public tunnel.
@@ -636,7 +702,8 @@ in that output is a redaction; the requests actually targeted the NAS.
   mobile OS suspends Obsidian.
 - File badges decorate Obsidian's core Files explorer. Alternative file-explorer
   plugins are not automatically decorated.
-- Default bilateral formats are MD/TXT. Advanced rules may permit binary
+- Default bilateral document formats are MD/TXT/Canvas/Bases. Referenced
+  attachments have a default download size/extension filter. Advanced rules may permit binary
   downloads; ordinary binary overwrites retain local backup copies (the explicit
-  local reset creates none), while MD/TXT writes
+  local reset creates none), while MD/TXT/Canvas/Bases writes
   use Obsidian's atomic text-processing API.

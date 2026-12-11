@@ -23,12 +23,13 @@ export class DavError extends Error {
   get transient():boolean{return !this.metadataInvalid&&(this.status===429||(this.status>=500&&this.status<600));}
 }
 export class DavConnectionError extends DavError {
-  constructor(method:string,path:string,timeout=false){
+  constructor(method:string,path:string,timeoutMs=0){
     super(0,method,path);
-    this.message=(timeout?'OpenCloud did not respond within 30 seconds.':'OpenCloud connection was interrupted.')+' '+method+' /'+path;
+    this.message=(timeoutMs?`OpenCloud did not respond within ${Math.ceil(timeoutMs/1000)} seconds.`:'OpenCloud connection was interrupted.')+' '+method+' /'+path;
   }
   override get transient():boolean{return true;}
 }
+function transferTimeout(bytes:number):number {return Math.min(300000,Math.max(30000,Number.isFinite(bytes)&&bytes>0?Math.ceil(bytes/65536)*1000+10000:0));}
 export class DavDownloadVersionError extends DavError {
   constructor(path:string,etag:string|undefined){
     super(412,'GET',path);
@@ -39,6 +40,9 @@ export class DavDownloadVersionError extends DavError {
       :!etag?'The download has no ETag. Check proxy caching and content transformations.'
       :'The download ETag differs from the listed version; the file remains queued.');
   }
+}
+export class DavDownloadLimitError extends DavError {
+  constructor(path:string){super(0,'GET',path);this.message=`Download exceeds the configured size limit. GET /${path}. The local file was preserved; check the server metadata or raise this rule's limit.`;}
 }
 export class DavClient {
   readonly root: string; requests=0; bytes=0;
@@ -104,30 +108,31 @@ export class DavClient {
       });
     }
   }
-  private async transfer(request:TransferRequest):Promise<TransferResponse> {
+  private async transfer(request:TransferRequest,timeoutMs:number):Promise<TransferResponse> {
     const signal=this.cancellation.signal;
     if(signal.aborted)return Promise.reject(new SyncStoppedError());
     let cancel=()=>{};let timer:ReturnType<typeof globalThis.setTimeout>|undefined;
     const path=decodeURIComponent(new URL(request.url).pathname.slice(new URL(this.root).pathname.length)).replace(/^\/+/,'');
     try {return await new Promise<TransferResponse>((resolve,reject)=>{
       cancel=()=>reject(new SyncStoppedError());
-      timer=globalThis.setTimeout(()=>reject(new DavConnectionError(request.method,path,true)),30000);
+      timer=globalThis.setTimeout(()=>reject(new DavConnectionError(request.method,path,timeoutMs)),timeoutMs);
       signal.addEventListener('abort',cancel,{once:true});
       // Obsidian requestUrl has no abort API. Ignore an in-flight response after
       // cancellation, release the engine immediately, and start no more work.
       void Promise.resolve().then(()=>{if(signal.aborted)throw new SyncStoppedError();return this.transport(request);}).then(resolve,error=>reject(error instanceof SyncStoppedError?error:new DavConnectionError(request.method,path)));
     });} finally {if(timer!==undefined)globalThis.clearTimeout(timer);signal.removeEventListener('abort',cancel);}
   }
-  async request(method:string,path:string,headers:Record<string,string>={},body?:string|ArrayBuffer):Promise<TransferResponse> {
-    return this.send({url:this.url(path),method,headers:{Authorization:this.auth,...headers},body});
+  async request(method:string,path:string,headers:Record<string,string>={},body?:string|ArrayBuffer,timeoutMs?:number):Promise<TransferResponse> {
+    const size=body instanceof ArrayBuffer?body.byteLength:typeof body==='string'?body.length:0;
+    return this.send({url:this.url(path),method,headers:{Authorization:this.auth,...headers},body},timeoutMs??transferTimeout(size));
   }
-  private async send(request:TransferRequest):Promise<TransferResponse> {
+  private async send(request:TransferRequest,timeoutMs:number):Promise<TransferResponse> {
     for(let attempt=0;;attempt++) {
       if(this.cancellation.signal.aborted)throw new SyncStoppedError();
       await this.acquire();
       try {
         this.requests++;this.tick();
-        const response=await this.transfer(request);
+        const response=await this.transfer(request,timeoutMs);
         response.headers=Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
         this.bytes+=response.data.byteLength;this.tick();
         // This is a persistent storage metadata failure, not overload. Repeating
@@ -220,15 +225,16 @@ export class DavClient {
     if(response.status!==207)throw this.failure(response,'PROPFIND',path);
     const result=this.parse(response,path);return result.find(entry=>entry.path===path)??null;
   }
-  async download(path:string,etag:string):Promise<Uint8Array> {
+  async download(path:string,etag:string,maxBytes=0,expectedBytes=0):Promise<Uint8Array> {
     // PROPFIND describes the origin representation. CDN recompression can
     // change its strong GET ETag to W/"..." even when the note is unchanged.
     // Ask for original bytes instead of weakening If-Match or accepting a weak
     // validator. Fresh strong downloads still take exactly one request.
-    const response=await this.request('GET',path,{'If-Match':etag,'Accept-Encoding':'identity','Cache-Control':'no-cache, no-transform'});
+    const response=await this.request('GET',path,{'If-Match':etag,'Accept-Encoding':'identity','Cache-Control':'no-cache, no-transform'},undefined,transferTimeout(expectedBytes));
     if(response.status!==200)throw this.failure(response,'GET',path);
     // Some WebDAV frontends ignore GET conditions: verify the returned validator.
     if(response.headers.etag!==etag)throw new DavDownloadVersionError(path,response.headers.etag);
+    if(maxBytes&&response.data.byteLength>maxBytes)throw new DavDownloadLimitError(path);
     return new Uint8Array(response.data);
   }
   async upload(path:string,data:Uint8Array,etag?:string,allowVerificationDownload=true):Promise<RemoteEntry> {
@@ -260,7 +266,7 @@ export class DavClient {
     // before binding it to our uploaded content in the synchronization baseline.
     const metadata=await this.stat(path);if(!metadata||metadata.directory)throw new Error('Uploaded file metadata is unavailable.');
     if(!allowVerificationDownload)throw new Error('Upload response has no strong ETag. Verification downloads are disabled for this upload-only file.');
-    if(!bytesEqual(await this.download(path,metadata.etag),data))throw new DavError(412);
+    if(!bytesEqual(await this.download(path,metadata.etag,0,metadata.size),data))throw new DavError(412);
     return metadata;
   }
   async remove(path:string,etag:string):Promise<void> {

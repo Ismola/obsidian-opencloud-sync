@@ -10,10 +10,16 @@ export class RemoteTree {
   readonly files=new Map<string,RemoteEntry>();
   private observed=new Set<string>();
   private cacheEntries=new WeakMap<DirectoryCache,Map<string,RemoteEntry>>();
+  attachmentVersion=0;
   static readonly batchSize=32;
   constructor(private client:DavClient,private state:State,private rules:Rules) {
+    // Old note-only caches need one metadata refresh, retaining all baselines.
+    if(rules.hasReferencedRules)for(const cache of [...Object.values(state.directories),...Object.values(state.discovery?.directories??{})])if(cache&&cache.attachmentNames===undefined)cache.dirty=true;
     for(const cache of Object.values(state.directories))this.load(cache);
     for(const cache of Object.values(state.discovery?.directories??{}))if(cache)this.load(cache);
+  }
+  *attachmentPaths():Iterable<string> {
+    for(const [folder,cache]of Object.entries(this.state.directories))for(const name of cache.attachmentNames??[])yield folder?folder+'/'+name:name;
   }
   private keep(entry:RemoteEntry):boolean {
     return entry.directory || this.rules.download(entry.path) || !!this.state.baselines[entry.path];
@@ -80,7 +86,7 @@ export class RemoteTree {
         const previous=this.state.directories[source]!;
         if(previous.dirty){queue.push({path:target,expected:previous.etag});continue;}
         const children=previous.children.map(entry=>({...entry,path:to+entry.path.slice(from.length)})).filter(entry=>this.keep(entry)&&!this.rules.skipDirectory(entry.directory?entry.path:target));
-        patches[target]={etag:previous.etag,children};for(const child of children)if(child.directory)included.add(child.path);
+        patches[target]={etag:previous.etag,children,...(previous.attachmentNames?{attachmentNames:previous.attachmentNames.slice()}:{})};for(const child of children)if(child.directory)included.add(child.path);
         for(const entry of children)if(!entry.directory){found.set(entry.path,entry);changed.add(entry.path);if(!this.files.has(entry.path))newFiles++;}
       }
       return true;
@@ -114,7 +120,8 @@ export class RemoteTree {
           if(!before||before.etag!==entry.etag||before.id!==entry.id)changed.add(entry.path);
         }
       }
-      patches[path]={etag:self.etag,children};scanned++;
+      const attachmentNames=this.rules.hasReferencedRules?entries.filter(entry=>!entry.directory&&this.rules.attachmentCandidate(entry.path)).map(entry=>entry.path.slice(path?path.length+1:0)):undefined;
+      patches[path]={etag:self.etag,children,...(attachmentNames?{attachmentNames}:{})};scanned++;
       notify({current:path,scanned:discovery.scanned+scanned,pending:queue.length-head,found:this.files.size+newFiles});
     };
     notify({current:'',scanned:discovery.scanned,pending:queue.length,found:this.files.size});
@@ -155,6 +162,7 @@ export class RemoteTree {
     for(const [path,entry]of this.files)if(this.rules.download(path)&&(this.state.baselines[path]?.etag!==entry.etag||this.state.baselines[path]?.id!==entry.id))changed.add(path);
     delete this.state.discovery;
     this.observed.clear();
+    this.attachmentVersion++;
     return {changed,complete:true,checkpoint:true,removedDirectories};
   }
 }

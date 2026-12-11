@@ -1,12 +1,14 @@
-import { DavClient, DavError } from './dav';
+import { DavClient, DavError,DavDownloadLimitError } from './dav';
 import { CONFLICT_DIR, Rules, safePath } from './rules';
 import { RemoteTree } from './tree';
 import { emptyState, idleProgress } from './types';
 import type { Baseline, BulkResolution, FileSyncStatus, LocalEntry, LocalVault, Progress, Settings, State, Transport } from './types';
 import { bytesEqual, hash, parallel, SyncStoppedError } from './util';
+import { referenceTargets } from './references';
+import { sameRemoteTarget,targetRules } from './settings-data';
 
 export function targetKey(settings:Settings):string {
-  return JSON.stringify([settings.url.replace(/\/+$/,''),settings.spaceId,settings.remotePath.replace(/^\/+|\/+$/g,''),settings.username,settings.rules]);
+  return JSON.stringify([settings.url.replace(/\/+$/,''),settings.spaceId,settings.remotePath.replace(/^\/+|\/+$/g,''),settings.username,targetRules(settings.rules)]);
 }
 class ConflictResolutionError extends Error {}
 export class SyncEngine {
@@ -23,12 +25,21 @@ export class SyncEngine {
   private unavailableFolders=new Map<string,string>();
   private moveOrigins:Map<string,string[]>|undefined;
   private retryReasons=new Map<string,{reason:string;attempts:number}>();
+  private referencedPaths=new Set<string>();private referenceRevision=-1;private referenceTree=-1;
+  private priorityNote:((path:string,revision:number)=>void)|undefined;
   private active:Promise<void>|null=null;private disposed=false;private started=0;
   constructor(readonly settings:Settings,password:string,private local:LocalVault,transport:Transport,
     saved:State|undefined,private persist:(state:State)=>Promise<void>,private notify:(progress:Progress)=>void=()=>{},
     private fileChanged:(path:string)=>void=()=>{},private persistQueue?:(target:string,paths:string[])=>Promise<void>) {
-    this.rules=new Rules(settings.rules,local.excludedPrefixes??[]);
-    this.state=saved?.version===1&&saved.target===targetKey(settings)?saved:emptyState(targetKey(settings));
+    this.rules=new Rules(settings.rules,local.excludedPrefixes??[],path=>this.referencedPaths.has(path)||(local.referenced?.(path)??local.embedded(path)));
+    const target=targetKey(settings);
+    this.state=saved?.version===1&&sameRemoteTarget(saved.target,target)?saved:emptyState(target);
+    if(this.state.target!==target){
+      // A filter change needs fresh membership, not discarded note baselines,
+      // conflicts or capabilities. An old partial traversal used different rules.
+      delete this.state.discovery;for(const cache of Object.values(this.state.directories))cache.dirty=true;
+    }
+    this.state.target=target;
     this.client=new DavClient(settings,password,transport,()=>this.emit(),this.state.staging??=[]);
     this.tree=new RemoteTree(this.client,this.state,this.rules);
     for(const path of this.state.managedFolders??[]){safePath(path);if(!this.rules.skipDirectory(path))this.managedFolders.add(path);}
@@ -37,7 +48,7 @@ export class SyncEngine {
     this.progress.lastSuccess=this.state.lastSuccess;
     for(const path of this.state.pendingPaths??[])this.mark(path);
   }
-  mark(path:string,localChange=true):void {safePath(path);if(this.rules.mode(path)!=='ignore'){this.dirty.set(path,++this.sequence);if(localChange)this.localDirty.add(path);this.fileChanged(path);}}
+  mark(path:string,localChange=true):void {safePath(path);if(this.rules.mode(path)!=='ignore'){const revision=++this.sequence;this.dirty.set(path,revision);if(localChange)this.localDirty.add(path);this.fileChanged(path);}}
   fileStatus(entry:LocalEntry):FileSyncStatus {
     const path=entry.path;
     if(!this.rules.download(path)&&!this.rules.upload(path,entry.embedded))return 'excluded';
@@ -70,7 +81,7 @@ export class SyncEngine {
   }
   sync():Promise<void> {
     if(this.disposed)return Promise.resolve();
-    if(this.active)return this.active;
+    if(this.active){if(this.priorityNote)for(const [path,revision]of this.dirty)this.priorityNote(path,revision);return this.active;}
     this.active=this.cycle().finally(()=>{this.active=null;this.emit();});return this.active;
   }
   stop():void {this.disposed=true;this.client.stop();}
@@ -84,6 +95,84 @@ export class SyncEngine {
   }
   async flush():Promise<void>{await this.active;}
   async checkpoint():Promise<void>{if(this.dirty.size){if(this.persistQueue)await this.persistQueue(this.state.target,[...this.dirty.keys()]);else await this.save();}}
+  private async refreshReferences():Promise<boolean> {
+    if(!this.rules.hasReferencedRules||!this.local.referenceLinks)return false;
+    const revision=this.local.referenceVersion??0;
+    if(this.referenceRevision===revision&&this.referenceTree===this.tree.attachmentVersion)return false;
+    const targets=referenceTargets(this.local.referenceLinks(),this.tree.attachmentPaths());
+    this.referencedPaths=targets;let changed=false;
+    for(const path of targets){
+      const remote=this.tree.files.get(path);
+      if(!remote){this.recheck.add(path);this.mark(path,false);changed=true;}
+      else if(this.state.baselines[path]?.etag!==remote.etag||this.state.baselines[path]?.id!==remote.id){this.mark(path,false);changed=true;}
+    }
+    this.referenceRevision=revision;this.referenceTree=this.tree.attachmentVersion;return changed;
+  }
+  private async transferJobs(jobs:[string,number][],complete:boolean,deferred:Set<string>,process:(job:[string,number])=>Promise<void>):Promise<void> {
+    const notes=jobs.filter(([path])=>!this.rules.attachmentCandidate(path)),attachments=jobs.filter(([path])=>this.rules.attachmentCandidate(path));
+    await parallel(notes,this.settings.concurrency,process);
+    if(!complete||!attachments.length){await parallel(attachments,this.settings.concurrency,process);return;}
+    // At default concurrency, leave room for notes and newly added local files
+    // while attachments download. The observer cannot apply moves/deletions.
+    const initial=new Set(jobs.map(([path])=>path)),queues=[new Map<string,number>(),new Map<string,number>()];
+    const active=new Map<string,Promise<void>>(),lanes=new Set<number>();let failure:unknown;let accepting=true;
+    const lane=(path:string)=>/\.(md|txt|canvas|base)$/i.test(path)&&!this.rules.attachmentCandidate(path)?0:1;
+    const eligible=(path:string)=>!this.disposed&&!failure&&!deferred.has(path)&&!this.unavailableParent(path)&&this.rules.mode(path)!=='ignore'&&(lane(path)===0||(this.localDirty.has(path)&&!initial.has(path)));
+    const pump=()=>{
+      if(this.disposed||failure)return;
+      for(let kind=0;kind<2;kind++){
+        if(lanes.has(kind))continue;
+        const queue=queues[kind]!;let next:[string,number]|undefined;
+        while(queue.size){next=queue.entries().next().value;queue.delete(next![0]);if(eligible(next![0]))break;next=undefined;}
+        if(!next)continue;
+        const [path,revision]=next;this.progress.total++;lanes.add(kind);
+        const task=process([path,revision]).catch(error=>{failure??=error;}).finally(()=>{
+          active.delete(path);lanes.delete(kind);const latest=this.dirty.get(path);
+          if(accepting&&latest!==undefined&&latest!==revision&&eligible(path))queues[lane(path)]!.set(path,latest);
+          pump();
+        });active.set(path,task);
+      }
+    };
+    const enqueue=(path:string,revision:number)=>{
+      if(!accepting||active.has(path)||!eligible(path))return;
+      queues[lane(path)]!.set(path,revision);pump();
+    };
+    this.priorityNote=enqueue;
+    let finished=false;let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve;});
+    let observer:RemoteTree|undefined,observerState:State|undefined;
+    const observe=async()=>{
+      while(!finished&&!this.disposed&&!failure){
+        let timer:ReturnType<typeof setTimeout>|undefined;
+        await Promise.race([new Promise<void>(resolve=>{timer=setTimeout(resolve,Math.max(10,this.settings.pollSeconds*1000));}),done]);
+        if(timer!==undefined)clearTimeout(timer);if(finished||this.disposed||failure)return;
+        const root=await this.client.stat('');if(!root?.directory)throw new Error('The selected remote folder is unavailable.');
+        if(!observer&&root.etag===this.state.directories['']?.etag)continue;
+        if(!observer){
+          observerState={...emptyState(this.state.target),baselines:this.state.baselines,directories:structuredClone(this.state.directories)};
+          // Index-maintenance dirtiness is not a remote content change.
+          for(const cache of Object.values(observerState.directories))delete cache.dirty;
+          observer=new RemoteTree(this.client,observerState,this.rules);
+        }
+        const scan=await observer.scan();let identities:Map<string,string>|undefined;
+        for(const path of scan.changed){
+          const entry=observer.files.get(path);if(!entry||!(/\.(md|txt|canvas|base)$/i.test(path))||this.rules.mode(path)==='ignore')continue;
+          if(entry.id&&this.state.baselines[path]?.id!==entry.id){
+            identities??=new Map(Object.entries(this.state.baselines).flatMap(([key,value])=>value.id?[[value.id,key]]:[]));
+            // Moves/deletions remain exclusive to the next ordinary complete
+            // discovery. Do not strand offline edits at the former path.
+            const from=identities.get(entry.id);if(from&&from!==path)continue;
+          }
+          this.tree.record(entry);this.mark(path,false);const revision=this.dirty.get(path);if(revision!==undefined)enqueue(path,revision);
+        }
+      }
+    };
+    const monitor=observe().catch(error=>{failure??=error;});
+    try {
+      for(const [path,revision]of this.dirty)enqueue(path,revision);
+      await parallel(attachments,Math.max(1,this.settings.concurrency-2),async job=>{if(failure)throw failure;await process(job);});
+    } finally {finished=true;finish();await monitor;accepting=false;this.priorityNote=undefined;while(active.size)await Promise.all(active.values());}
+    if(failure)throw failure;
+  }
   private async cycle():Promise<void> {
     if(this.state.recovery){await this.recoveryCycle();return;}
     this.absentFolders.clear();this.unavailableFolders.clear();this.moveOrigins=undefined;
@@ -95,7 +184,7 @@ export class SyncEngine {
       await this.initialize();
       if(this.client.pendingStages){const cleaned=await this.client.cleanupStages();needsSave ||= cleaned;}
       if(this.state.resolvedCopies?.length){needsSave=true;await this.cleanupConflicts();}
-      let complete=false;let restarts=0;
+      let complete=false;let restarts=0;let referencePasses=0;let referenceWork=false;
       do {
         if(this.disposed)throw new SyncStoppedError();
         this.progress.phase='discovering';this.progress.current='';this.emit();
@@ -111,6 +200,7 @@ export class SyncEngine {
         if(complete)for(const path of scan.removedDirectories??[])this.queueFolder(path);
         if(complete&&this.settings.syncDeletions)lastFailure=await this.confirmMissingFolders([...new Set([...(scan.removedDirectories??[]),...this.folders])].filter(path=>!this.state.directories[path]))||lastFailure;
         if(complete&&this.settings.syncDeletions&&this.local.move){const moved=await this.applyRemoteMoves();needsSave ||= moved>0;lastFailure=this.progress.error||lastFailure;}
+        if(complete)needsSave=(await this.refreshReferences())||needsSave;
         const jobs=[...this.dirty.entries()].filter(([path])=>{
           if(!complete&&this.settings.syncDeletions&&this.rules.mode(path)==='both'){
             const id=this.tree.files.get(path)?.id;
@@ -128,7 +218,7 @@ export class SyncEngine {
           const disappeared=jobs.filter(([path])=>this.rules.mode(path)==='both'&&this.state.baselines[path]&&!this.tree.files.has(path)).length;
           if(disappeared>limit)throw new Error(`${disappeared} remote notes disappeared, exceeding the Remote deletion limit (${limit}). Raise the limit or set it to 0 (unlimited) in settings, then Save and reconnect.`);
         }
-        await parallel(jobs,this.settings.concurrency,async([path,revision])=>{
+        await this.transferJobs(jobs,complete,deferred,async([path,revision])=>{
           if(this.disposed)throw new SyncStoppedError();
           try {
             let reconciled:void|false=undefined;
@@ -145,7 +235,7 @@ export class SyncEngine {
             this.retryReasons.delete(path);
             if(this.dirty.get(path)===revision){this.dirty.delete(path);this.localDirty.delete(path);}this.fileChanged(path);this.progress.done++;this.emit();
           } catch(error){
-            if(error instanceof DavError&&(error.transient||error.metadataInvalid)) {
+            if(error instanceof DavError&&(error.transient||error.metadataInvalid||error instanceof DavDownloadLimitError)) {
               // A failed write may already have committed. Reconcile against a
               // fresh validator next time, without advancing its old baseline.
               this.recheck.add(path);deferred.add(path);this.progress.failed++;
@@ -169,7 +259,8 @@ export class SyncEngine {
         if(!complete&&needsSave&&(!lastCheckpoint||performance.now()-lastCheckpoint>=5000)) {
           await this.save();needsSave=false;lastCheckpoint=performance.now();
         }
-      } while(!complete&&restarts<2);
+        referenceWork=complete&&referencePasses++<2&&await this.refreshReferences();needsSave ||= referenceWork;
+      } while((!complete&&restarts<2)||referenceWork);
       if(this.disposed)throw new SyncStoppedError();
       if(complete)lastFailure=await this.cleanupFolders()||lastFailure;
       if(complete&&!this.dirty.size&&!this.pendingFolders){this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;}
@@ -290,6 +381,7 @@ export class SyncEngine {
         if(recovery.stage==='restoring')for(const path of scan.changed)if(this.rules.download(path))this.mark(path,false);
         if(performance.now()-checkpoint>=5000){await this.save();checkpoint=performance.now();}
       }while(!complete);
+      await this.refreshReferences();
       this.progress.scanComplete=true;this.progress.foldersPending=0;this.progress.discovered=this.tree.files.size;
       if(recovery.stage==='discovering') {
         const paths=new Set([...this.local.list().map(file=>file.path),...this.tree.files.keys(),...Object.keys(this.state.baselines),...Object.keys(this.state.conflicts)]);
@@ -354,9 +446,10 @@ export class SyncEngine {
       remote=entry??undefined;if(remote)this.tree.record(remote);else this.tree.forget(path);
       this.recheck.delete(path);
     }
-    const local=await this.local.stat(path);const before=local?await this.local.read(path):null;
+    const local=await this.local.stat(path);if(!this.rules.download(path,remote?.size??local?.size))return;
+    const before=local?await this.local.read(path):null;
     this.progress.phase='downloading';this.progress.current=path;this.emit();
-    const content=remote?await this.client.download(path,remote.etag):null;
+    const content=remote?await this.download(path,remote.etag):null;
     if(this.disposed)throw new SyncStoppedError();
     if(content&&remote) {
       // Even equal bytes need a recheck: the editor may have changed during GET.
@@ -438,7 +531,7 @@ export class SyncEngine {
     if(!discoveryComplete&&base&&mode==='both'&&this.settings.syncDeletions)return false;
     let remote=this.tree.files.get(path);const local=await this.local.stat(path);
     const canUpload=!!local&&this.rules.upload(path,this.local.embedded(path));
-    const canDownload=this.rules.download(path);
+    let canDownload=this.rules.download(path,remote?.size);
     if(!canUpload&&!canDownload)return;
     // Let complete discovery correlate resource IDs before creating a second
     // local copy of a moved note. Otherwise an offline edit can be stranded at
@@ -453,6 +546,7 @@ export class SyncEngine {
       const metadata=await this.client.stat(path);
       if(metadata?.directory)throw new Error('A remote folder occupies the path of a local file.');
       remote=metadata??undefined;if(remote)this.tree.record(remote);else this.tree.forget(path);
+      canDownload=this.rules.download(path,remote?.size);
       this.recheck.delete(path);
       // A move can also race the final root validation. Discover its new
       // location before restoring an edited note at a just-disappeared path.
@@ -469,6 +563,7 @@ export class SyncEngine {
     }
     if(!local&&!remote) {if(base&&discoveryComplete&&mode==='both')this.queueParents(path);delete this.state.baselines[path];return;}
     if(!local&&remote) {
+      if(mode==='both'&&!canDownload)return;
       if(base&&this.settings.syncDeletions&&mode==='both') {
         if(remote.etag!==base.etag||!!(base.id&&remote.id&&base.id!==remote.id)){await this.conflict(path,'',remote.etag,canDownload);return;}
         await this.client.remove(path,remote.etag);this.tree.forget(path);delete this.state.baselines[path];return;
@@ -491,7 +586,7 @@ export class SyncEngine {
     }
     if(!base) {
       if(!canDownload) {if(canUpload)await this.conflict(path,localHash,remote.etag,false);return;}
-      const content=await this.client.download(path,remote.etag);
+      const content=await this.download(path,remote.etag);
       if(await hash(content)===localHash)await this.baseline(path,localHash,remote.etag);
       else await this.conflict(path,localHash,remote.etag,true,content);
       return;
@@ -499,7 +594,7 @@ export class SyncEngine {
     const localChanged=localHash!==base.hash;const remoteChanged=remote.etag!==base.etag||!!(base.id&&remote.id&&base.id!==remote.id);
     if(localChanged&&remoteChanged){
       if(canDownload){
-        const content=await this.client.download(path,remote.etag);
+        const content=await this.download(path,remote.etag);
         if(await hash(content)===localHash){
           // Lost acknowledgements and identical edits are already converged.
           // Verify local content again: an editor may have changed it during GET.
@@ -509,7 +604,7 @@ export class SyncEngine {
       }else await this.conflict(path,localHash,remote.etag,false);
       return;
     }
-    if(remoteChanged) {if(canDownload)await this.pull(path,remote.etag,localHash);else if(canUpload)await this.conflict(path,localHash,remote.etag,false);return;}
+    if(remoteChanged) {if(canDownload)await this.pull(path,remote.etag,localHash);else if(canUpload&&!this.rules.download(path))await this.conflict(path,localHash,remote.etag,false);return;}
     if(localChanged&&canUpload){await this.push(path,localHash,remote.etag);return;}
     // Refresh changed local timestamps without re-reading them on the next poll.
     if(!localChanged&&(local.mtime!==base.mtime||local.size!==base.size||base.id!==remote.id))await this.baseline(path,localHash,remote.etag);
@@ -522,7 +617,7 @@ export class SyncEngine {
     this.progress.phase='uploading';this.progress.current=path;this.emit();
     const content=await this.local.read(path);if(await hash(content)!==expectedHash){this.mark(path);return;}
     const previous=this.tree.files.get(path);
-    const uploaded=await this.client.upload(path,content,etag,this.rules.download(path));
+    const uploaded=await this.client.upload(path,content,etag,this.rules.download(path,content.length));
     if(etag&&previous?.etag===etag&&previous.id&&!uploaded.id)uploaded.id=previous.id;
     this.tree.record(uploaded);
     // A newer local edit must remain queued, even if it occurred during PUT.
@@ -535,9 +630,10 @@ export class SyncEngine {
     this.transferring.add(path);this.fileChanged(path);
     try{await this.pullInternal(path,etag,expectedLocalHash);}finally{this.transferring.delete(path);this.fileChanged(path);}
   }
+  private download(path:string,etag:string):Promise<Uint8Array>{return this.client.download(path,etag,this.rules.downloadLimit(path),this.tree.files.get(path)?.size??0);}
   private async pullInternal(path:string,etag:string,expectedLocalHash:string|null):Promise<void> {
     this.progress.phase='downloading';this.progress.current=path;this.emit();
-    const content=await this.client.download(path,etag);const current=await this.local.stat(path);
+    const content=await this.download(path,etag);const current=await this.local.stat(path);
     const expected=current?await this.local.read(path):null;
     const actualHash=expected?await hash(expected):null;
     if((expectedLocalHash===null&&current)||(expectedLocalHash!==null&&actualHash!==expectedLocalHash)) {
@@ -556,7 +652,7 @@ export class SyncEngine {
   private async conflict(path:string,localHash:string,etag:string,download:boolean,content?:Uint8Array):Promise<void> {
     let copyPath='';
     if(download) {
-      const bytes=content??await this.client.download(path,etag);
+      const bytes=content??await this.download(path,etag);
       const filename=path.split('/').pop()!;
       copyPath=CONFLICT_DIR+'/'+Date.now()+'-'+crypto.randomUUID().slice(0,8)+'/'+filename;
       await this.local.write(copyPath,bytes);
@@ -641,7 +737,7 @@ export class SyncEngine {
         await this.push(path,localHash,remote.etag);
       }
     } else {
-      if(!this.rules.download(path))throw new ConflictResolutionError('Downloading this file is disabled by its rule.');
+      if(!this.rules.download(path,remote.size))throw new ConflictResolutionError('Downloading this file is disabled by its reference filter or size limit.');
       await this.pull(path,remote.etag,local?localHash:null);
     }
     if(this.state.conflicts[path]) {
@@ -675,7 +771,7 @@ export class SyncEngine {
         const remote=await this.client.stat(path);
         if(!remote&&!await this.local.stat(path)){await this.clearAbsentConflict(path,persist);return;}
         if(!remote||remote.directory)throw new ConflictResolutionError('The remote file is unavailable. Check its location on the NAS.');
-        const content=this.rules.download(path)?await this.client.download(path,remote.etag):undefined;
+        const content=this.rules.download(path,remote.size)?await this.download(path,remote.etag):undefined;
         const local=await this.local.stat(path);const localHash=local?await hash(await this.local.read(path)):'';
         if(this.disposed)throw new SyncStoppedError();
         this.tree.record(remote);this.recheck.delete(path);

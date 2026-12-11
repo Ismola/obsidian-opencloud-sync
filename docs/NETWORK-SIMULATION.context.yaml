@@ -2,6 +2,27 @@ purpose:
   stands_in_for: OpenCloud WebDAV and per-client connection conditions, using the repository's existing indexed model behind loopback HTTP.
   unblocks: Reproducible sync-engine races, ambiguous commits, slow links and offline recovery without changing production notes.
 assumptions:
+  - id: selective-reference-transfer
+    status: supported
+    claim: Referenced attachment selection respects ordered policies and byte limits without resetting note synchronization.
+    reason: Missing references resolve from compact names; selected metadata failures are per-file. Limits apply before GET and against actual response bodies.
+    verification: 223 automated tests plus 50,000 notes, 4,003 variable-size assets, 6,000 unused images and three clients over loopback HTTP. Final bytes, offline restart and warm one-request/zero-read/zero-write checks pass.
+    source: tests/attachments.test.ts; scripts/reference-fixture.ts; scripts/stress-attachments.ts; artifacts/stress-attachments-0.1.16.json
+    updated_at: '2026-12-11'
+  - id: fixed-thirty-second-transfer-deadline
+    status: contradicted
+    claim: A fixed 30-second request deadline is sufficient for every default-eligible attachment on the tested connection.
+    reason: Native Obsidian downloads of valid 10 MiB fixtures exceeded it and repeatedly retried. Known transfer sizes now use bounded 30-300 second deadlines with immediate cancellation.
+    verification: Controlled deadline/Pause tests and the native attachment fixture exercise the new behavior.
+    source: src/dav.ts; tests/downloads.test.ts; scripts/obsidian-live.py; artifacts/obsidian-attachments.json
+    updated_at: '2026-12-11'
+  - id: core-priority-during-attachment-transfer
+    status: supported
+    claim: Core edits and newly referenced local uploads can finish while a modeled existing attachment download is held.
+    reason: Reserved bounded hot lanes and a temporary metadata observer permit present core updates. Moves and inferred deletions remain exclusive to ordinary complete discovery.
+    verification: Unit and three-client HTTP checks create, move and delete remote notes during a held GET, preserving offline edits and eventually converging.
+    source: src/engine.ts; tests/attachments.test.ts; scripts/stress-attachments.ts; artifacts/stress-attachments-0.1.16.json
+    updated_at: '2026-12-11'
   - id: proxy-compression-preserves-get-validator
     status: contradicted
     claim: The public tunnel always preserves the strong origin ETag on compressed GET responses.
@@ -66,6 +87,10 @@ assumptions:
     source: scripts/network-fixture.ts; artifacts/obsidian-network.json; docs/TESTING.md
     updated_at: '2026-12-10'
 fingerprints:
+  - id: referenced-attachments-0116
+    date: '2026-12-11'
+    commit: Based on 65f1efbb; shipping 0.1.16 changes and evidence are committed together.
+    cli: Node 24.23.0, existing indexed loopback HTTP model with declared reference metadata. Native Obsidian parsing is tested separately; this is not a deployed Postman mock.
   - id: proxy-downloads-0115
     date: '2026-12-11'
     commit: Based on efabe069; shipping 0.1.15 changes and evidence are committed together.

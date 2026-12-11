@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DavClient, DavError } from '../src/dav';
+import { SyncStoppedError } from '../src/util';
 import { SyncEngine } from '../src/engine';
 import type { State, Transport } from '../src/types';
 import { MemoryDav, MemoryVault, settings } from './helpers';
@@ -86,4 +87,23 @@ test('a real edit between listing and first download converges without hiding th
   },undefined,async()=>{});
   await engine.sync();assert.equal(engine.progress.phase,'idle',engine.progress.error);
   assert.equal(preconditions,1);assert.equal(local.text('note.md'),'concurrent edit');assert.deepEqual(engine.state.conflicts,{});
+});
+
+test('known large transfers get bounded size-aware timeouts while note-sized requests stay at 30 seconds',async()=>{
+  const remote=new MemoryDav();remote.set('large.pdf','payload');const native=globalThis.setTimeout;const deadlines:number[]=[];
+  globalThis.setTimeout=((callback:Parameters<typeof native>[0],ms?:number,...args:unknown[])=>{if(ms&&ms>=30000)deadlines.push(ms);return native(callback,ms&&ms>=30000?ms/1000:ms,...args);}) as typeof native;
+  try {
+    const client=new DavClient(settings(),'fake',async request=>{await new Promise(resolve=>native(resolve,45));return remote.transport(request);});
+    await client.download('large.pdf',remote.tags.get('large.pdf')!,0,10*1024**2);
+    assert.equal(deadlines[0],170000);
+    await assert.rejects(client.download('large.pdf',remote.tags.get('large.pdf')!),error=>error instanceof DavError&&/30 seconds/.test(error.message));
+    const fast=new DavClient(settings(),'fake',remote.transport);await fast.request('PUT','huge.pdf',{},new ArrayBuffer(40*1024**2));assert.equal(deadlines[deadlines.length-1],300000);
+  }finally{globalThis.setTimeout=native;}
+});
+
+test('Pause cancels a size-aware long download immediately instead of waiting for its deadline',async()=>{
+  let began!:()=>void;const started=new Promise<void>(resolve=>{began=resolve;});
+  const client=new DavClient(settings(),'fake',()=>{began();return new Promise(()=>{});});
+  const request=client.download('large.pdf','"version"',0,10*1024**2);await started;const at=performance.now();client.stop();
+  await assert.rejects(request,SyncStoppedError);assert.ok(performance.now()-at<500);
 });

@@ -16,10 +16,12 @@ export function reserved(path: string): boolean {
 export class Rules {
   private compiled: {rule: Rule; matches: (path: string)=>boolean}[];
   private hasDirectoryExclusions:boolean;
-  constructor(rules: Rule[],private excludedPrefixes:string[]=[]) {
+  readonly hasReferencedRules:boolean;
+  constructor(rules: Rule[],private excludedPrefixes:string[]=[],private referenced:(path:string)=>boolean=()=>false) {
     if (!Array.isArray(rules) || rules.length > 64) throw new Error('Use at most 64 file rules.');
     this.compiled = rules.map(rule=>{
       if (!['both','upload','download','ignore'].includes(rule.mode)) throw new Error('Invalid rule direction.');
+      if(rule.maxDownloadMB!==undefined&&(!Number.isFinite(rule.maxDownloadMB)||rule.maxDownloadMB<0||rule.maxDownloadMB>1048576))throw new Error('Download size limit must be between 0 and 1048576 MB.');
       if (rule.kind === 'extensions') {
         const extensions = new Set(rule.pattern.toLowerCase().split(/[\s,;]+/).map(s=>s.replace(/^\./,'')).filter(Boolean));
         return {rule, matches: path=>extensions.has(path.split('.').pop()?.toLowerCase() ?? '')};
@@ -32,6 +34,7 @@ export class Rules {
       return {rule, matches: path=>regex.test(path)};
     });
     this.hasDirectoryExclusions=rules.some(rule=>rule.kind==='regex'&&rule.mode==='ignore');
+    this.hasReferencedRules=rules.some(rule=>rule.referencedOnly&&rule.mode!=='ignore');
   }
   rule(path: string): Rule | undefined {
     if (reserved(path)||this.excludedPrefixes.some(p=>path===p||path.startsWith(p+'/'))) return undefined;
@@ -43,12 +46,14 @@ export class Rules {
     }
     return this.compiled.find(item=>item.matches(path))?.rule;
   }
-  mode(path: string): Mode { return this.rule(path)?.mode ?? 'ignore'; }
+  mode(path: string): Mode { const rule=this.rule(path);return rule&&(!rule.referencedOnly||this.referenced(path))?rule.mode:'ignore'; }
+  attachmentCandidate(path:string):boolean {const rule=this.rule(path);return !!rule?.referencedOnly&&['both','download'].includes(rule.mode);}
+  downloadLimit(path:string):number {return (this.rule(path)?.maxDownloadMB??0)*1024**2;}
   upload(path: string, embedded: boolean): boolean {
     const rule=this.rule(path);
-    return !!rule && (rule.mode==='both'||rule.mode==='upload') && (!rule.embeddedOnly||embedded);
+    return !!rule && (rule.mode==='both'||rule.mode==='upload') && (!rule.embeddedOnly||embedded)&&(!rule.referencedOnly||this.referenced(path)||embedded);
   }
-  download(path: string): boolean { const mode=this.mode(path); return mode==='both'||mode==='download'; }
+  download(path: string,size?:number): boolean { const mode=this.mode(path),limit=this.downloadLimit(path);return (mode==='both'||mode==='download')&&(size===undefined||!limit||(Number.isFinite(size)&&size>=0&&size<=limit)); }
   skipDirectory(path: string): boolean {
     return reserved(path) || this.excludedPrefixes.some(p=>path===p||path.startsWith(p+'/')) || this.compiled.find(item=>item.rule.kind==='regex' && item.matches(path+'/'))?.rule.mode==='ignore';
   }

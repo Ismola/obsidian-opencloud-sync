@@ -110,7 +110,7 @@ export class SyncStatusView extends ItemView {
     const rules=root.createDiv({cls:'ocs-policy'});
     const directions={both:'↔ Both ways',upload:'↑ Upload only',download:'↓ Download only',ignore:'Excluded'};
     for(const rule of this.plugin.settings.rules) {
-      const row=rules.createDiv({cls:'ocs-policy-row'});row.createSpan({text:rule.name||rule.pattern});row.createSpan({text:directions[rule.mode]+(rule.embeddedOnly?' · embedded':'')});
+      const row=rules.createDiv({cls:'ocs-policy-row'});row.createSpan({text:rule.name||rule.pattern});row.createSpan({text:directions[rule.mode]+(rule.embeddedOnly?' · embedded':'')+(rule.referencedOnly?' · referenced only':'')+(rule.maxDownloadMB?` · ≤ ${rule.maxDownloadMB} MB`: '')});
     }
     const conflicts=Object.values(this.plugin.engine?.state.conflicts??{});
     const batch=this.plugin.engine?.bulkResolution;

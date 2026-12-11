@@ -164,7 +164,7 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name='obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    report_name='obsidian-attachments.json' if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 'obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
     (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
@@ -185,6 +185,43 @@ if os.environ.get('OCS_DOWNLOAD_FIXTURE'):
         assert remote('PUT',folder+'/Note '+str(i)+'.md',body).status_code in (201,204)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(seed_download_fixture,range(96)))
+
+attachment_files={}
+if os.environ.get('OCS_ATTACHMENT_FIXTURE'):
+    attachment_extensions='png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif,pdf,flac,m4a,mp3,ogg,wav,webm,3gp,mkv,mov,mp4,ogv'.split(',')
+    for folder in ['Attachment tests','Attachment tests/Files']:
+        assert remote('MKCOL',folder).status_code in (201,405)
+    lines=['---','cover: "[[Attachment tests/Files/frontmatter.svg]]"','---','# Native references']
+    for index,extension in enumerate(attachment_extensions):
+        path='Attachment tests/Files/Archivo á '+str(index)+'.'+extension
+        attachment_files[path]=bytes([index+1])*(0 if index==0 else 137*(index+1))
+        relative=quote(path.split('/',1)[1].split('/',1)[1],safe='/')
+        style=index%6
+        lines.append('![[%s]]'%path if style==0 else '[[%s|label]]'%path if style==1 else '[document](<Files/%s#page=2>)'%relative if style==2 else '![asset](Files/%s)'%relative if style==3 else '[document](/%s)'%quote(path,safe='/') if style==4 else '![[%s#page=1|preview]]'%path.split('/')[-1])
+    attachment_files['Attachment tests/Files/frontmatter.svg']=b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+    attachment_files['Attachment tests/Files/definition.pdf']=b'PDF linked with a reference definition'
+    lines.extend(['[paper][citation]','','[citation]: Files/definition.pdf','`[[Attachment tests/Files/not-referenced.png]]`','[external](https://external.invalid/private.pdf)','[[Attachment tests/Files/blocked.zip]]'])
+    for size in [10*1024**2-1,10*1024**2,10*1024**2+1]:
+        path='Attachment tests/Files/boundary-'+str(size)+'.pdf'
+        assert remote('PUT',path,bytes([77])*size).status_code in (201,204)
+        lines.append('[[%s]]'%path)
+        if size<=10*1024**2: attachment_files[path]=bytes([77])*size
+    for kind in ['canvas-only.png','group-only.webp','text-card.pdf']:
+        attachment_files['Attachment tests/Files/'+kind]=('Canvas fixture '+kind).encode()
+    attachment_files['Canvas root image.png']=b'Correct root image'
+    def seed_attachment(item):
+        path,data=item
+        if '/boundary-' in path: return
+        assert remote('PUT',path,data).status_code in (201,204)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(seed_attachment,attachment_files.items()))
+    for path in ['Attachment tests/Files/not-referenced.png','Attachment tests/Files/blocked.zip','Attachment tests/Files/unused.pdf']:
+        assert remote('PUT',path,b'excluded').status_code in (201,204)
+    assert remote('PUT','Attachment tests/Canvas root image.png',b'Wrong nearby image').status_code in (201,204)
+    assert remote('PUT','Attachment tests/notes.md','\n'.join(lines).encode()).status_code in (201,204)
+    nodes=[{'id':'one','type':'file','file':'Attachment tests/Files/canvas-only.png','x':0,'y':0,'width':200,'height':100},{'id':'two','type':'group','background':'Attachment tests/Files/group-only.webp','x':200,'y':0,'width':200,'height':100},{'id':'three','type':'text','text':'[PDF](Files/text-card.pdf)','x':400,'y':0,'width':200,'height':100},{'id':'four','type':'file','file':'Canvas root image.png','x':600,'y':0,'width':200,'height':100}]
+    assert remote('PUT','Attachment tests/Board.canvas',json.dumps({'nodes':nodes,'edges':[]}).encode()).status_code in (201,204)
+    assert remote('PUT','Attachment tests/Table.base',b'views: []\n').status_code in (201,204)
 
 log = (PRIVATE/'obsidian.log').open('a')
 application = None if os.environ.get('OCS_REUSE_INSTANCE') else subprocess.Popen(['obsidian', '--user-data-dir='+str(PROFILE), '--remote-debugging-port=19223', '--remote-debugging-address=127.0.0.1'], stdout=log, stderr=log)
@@ -285,11 +322,11 @@ else:
     wait_for(lambda: (VAULT/'signal.txt').exists())
     assert not (VAULT/'nas-only.png').exists()
     assert not (VAULT/'nas-only.pdf').exists()
-    assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&/\\.(png|pdf)$/.test(c.path))')
+    assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&["nas-only.png","nas-only.pdf"].includes(c.path))')
     record('nas_images_and_other_files_not_downloaded',passed=True)
 
     # Establish a simultaneous edit before the 600 ms local debounce expires.
-    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'),seconds=180 if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 40)
     evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"LOCAL CONFLICT\\n");return true;})()')
     assert remote('PUT','local-note.md',b'REMOTE CONFLICT\n').status_code in (201,204)
     wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts["local-note.md"]'))
@@ -723,6 +760,40 @@ else:
         wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'))
         evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:window.__previousDeletions});return true;})()')
         record('metadata_repair_recovers_queued_note_without_cache_reset',passed=True)
+
+if os.environ.get('OCS_ATTACHMENT_FIXTURE'):
+    wait_for(lambda: all((VAULT/path).exists() for path in attachment_files) and evaluate('app.plugins.plugins["opencloud-sync"].progress.phase==="idle"'),seconds=180)
+    for path,data in attachment_files.items(): assert (VAULT/path).read_bytes()==data,path
+    for path in ['Attachment tests/Files/not-referenced.png','Attachment tests/Files/blocked.zip','Attachment tests/Files/unused.pdf','Attachment tests/Files/boundary-10485761.pdf','Attachment tests/Canvas root image.png']:
+        assert not (VAULT/path).exists(),path
+        assert not evaluate('window.__ocsCalls.some(c=>c.method==="GET"&&c.path==='+json.dumps(path)+')'),path
+    assert (VAULT/'Attachment tests/Table.base').read_text()=='views: []\n'
+    assert (VAULT/'Attachment tests/Board.canvas').exists()
+    record('native_metadata_all_attachment_formats_and_link_syntaxes',passed=True,formats=attachment_extensions,files=len(attachment_files),defaultLimitBytes=10*1024**2,unreferencedAndOversizedSkipped=True,canvasFileTextAndBackgroundReferences=True,frontmatterAndDefinitionLinks=True)
+    evaluate('''(()=>{const c=app.plugins.plugins['opencloud-sync'].engine.client;const original=c.transport.bind(c);window.__holdAttachment=true;window.__attachmentStarted=false;c.transport=async request=>{if(window.__holdAttachment&&request.method==='GET'&&decodeURIComponent(new URL(request.url).pathname).endsWith('/Attachment tests/Files/Archivo á 1.jpg')){window.__attachmentStarted=true;await new Promise(resolve=>window.__releaseAttachment=resolve);}return original(request);};return true;})()''')
+    assert remote('PUT','Attachment tests/Files/Archivo á 1.jpg',b'attachment update').status_code in (201,204)
+    wait_for(lambda: evaluate('window.__attachmentStarted'))
+    try:
+        evaluate('(async()=>{await app.vault.modify(app.vault.getAbstractFileByPath("local-note.md"),"PRIORITY NOTE UPDATE\\n");return true;})()')
+        start=time.monotonic()
+        wait_for(lambda: remote('GET','local-note.md').content==b'PRIORITY NOTE UPDATE\n',seconds=15)
+        assert evaluate('app.plugins.plugins["opencloud-sync"].engine.running')
+        record('local_note_upload_does_not_wait_for_attachment_download',elapsed=time.monotonic()-start,passed=True)
+    finally:
+        evaluate('(()=>{window.__holdAttachment=false;window.__releaseAttachment?.();return true;})()')
+    wait_for(lambda: (VAULT/'Attachment tests/Files/Archivo á 1.jpg').read_bytes()==b'attachment update')
+    for path,body in [('Attachment tests/Board.canvas','{"nodes":[],"edges":[]}'),('Attachment tests/Table.base','views:\n  - type: table\n    name: Updated\n')]:
+        assert remote('PUT',path,body.encode()).status_code in (201,204)
+        wait_for(lambda path=path,body=body: (VAULT/path).read_text()==body)
+    evaluate('(async()=>{await app.vault.createBinary("local-recording.webm",new Uint8Array([1,2,3,4]).buffer);await app.vault.create("recording-note.md","[Recording](local-recording.webm#play)\\n");return true;})()')
+    wait_for(lambda: remote('GET','local-recording.webm').content==bytes([1,2,3,4]))
+    record('core_canvas_base_updates_and_referenced_local_audio_upload',passed=True)
+    evaluate('(()=>{app.plugins.plugins["opencloud-sync"].openSettings();return true;})()')
+    wait_for(lambda: evaluate('[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].some(el=>el.textContent==="Only referenced files")'))
+    controls=evaluate('(()=>{const names=[...app.setting.activeTab.containerEl.querySelectorAll(".setting-item-name")].map(el=>el.textContent);return {references:names.includes("Only referenced files"),limit:names.includes("Maximum download size (MB)")};})()')
+    assert all(controls.values()),controls
+    evaluate('(()=>{app.setting.close();return true;})()')
+    record('attachment_filter_settings_visible',**controls)
 
 if os.environ.get('OCS_AWAKE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))

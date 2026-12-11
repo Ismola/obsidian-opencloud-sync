@@ -1,5 +1,38 @@
 # Large vaults, concurrent clients and recovery
 
+## Referenced attachments without delaying notes in 0.1.16
+
+Missing attachment references resolve against compact per-directory names.
+Metadata for selected files is fetched per job, so a failing asset cannot block
+unrelated notes. Unselected media bodies are not downloaded; previously synced
+assets retain their baselines when unlinked. Warm unchanged polls do not rebuild
+the reference index, read notes/Canvas files or write state.
+
+Native testing exposed a fixed 30-second deadline failing valid 10 MiB downloads.
+Known transfer sizes now receive bounded 30–300 second deadlines; Pause still
+interrupts immediately. The download cap is checked before GET and again against
+the received body. Size changes preserve the note cache and baseline history.
+
+At default concurrency, two slots serve existing referenced attachments, with
+bounded separate hot lanes for core edits and newly changed local attachments.
+A temporary metadata observer during attachment transfers can reconcile present
+core files. Resource-ID moves and inferred deletions wait for the next complete
+ordinary discovery. This avoids stranding offline edits at an old moved path.
+Hot paths are coalesced by revision, not read/scanned on every progress update.
+
+The three-client HTTP workload cold-imports 50,000 notes, 4,003 actual variable-size
+assets and 6,000 unreferenced images in 5,065 folders. It then exercises truncated
+bodies, disconnections, offline restart and folder moves, plus creates/moves/
+deletions while an attachment response is held. Newly created notes arrive before
+that response is released. Every warm client still uses **one request, zero local
+reads, zero reference reads and zero state writes**.
+
+Timing and peak RSS are recorded in the [run report](../artifacts/stress-attachments-0.1.16.json).
+RSS includes the server and all three in-memory vaults in one Node process;
+these numbers are not phone memory or NAS throughput measurements. Native
+metadata parsing, byte equality, ordinary notes, conflicts, deletions and moves
+are checked separately in [Obsidian](../artifacts/obsidian-attachments.json).
+
 ## Cold root imports and Cloudflare in 0.1.15
 
 The [cold HTTP import](../artifacts/stress-downloads-0.1.15.json) completes

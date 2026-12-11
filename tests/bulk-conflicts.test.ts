@@ -44,7 +44,7 @@ test('changed local and remote versions stay unresolved without blocking other c
   assert.equal(local.text('folder/note-0.md'),'remote 0');assert.equal(local.text('folder/note-1.md'),'new remote edit');
 });
 test('bulk remote choice respects upload-only image rules and never downloads its bytes',async()=>{
-  const {engine,remote,local}=await fixture(2);local.set('photo.png','local image',true);remote.set('photo.png','remote image');engine.mark('photo.png');await engine.sync();remote.reset();
+  const config=settings();config.rules[1]!.mode='upload';const {engine,remote,local}=await fixture(2,config);local.set('photo.png','local image',true);remote.set('photo.png','remote image');engine.mark('photo.png');await engine.sync();remote.reset();
   const result=await engine.resolveAll('remote');assert.equal(result.resolved,2);assert.equal(result.failed,1);assert.ok(engine.state.conflicts['photo.png']);
   assert.equal(local.text('photo.png'),'local image');assert.equal(remote.calls.some(c=>c.method==='GET'&&c.path==='photo.png'),false);
 });

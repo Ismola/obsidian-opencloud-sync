@@ -74,7 +74,7 @@ test('a failed later discovery batch retains downloaded notes and resumes its ch
 test('upload-only and excluded NAS files are absent from the persisted global file index',async()=>{
   const remote=new MemoryDav();const local=new MemoryVault();remote.set('note.md','note');
   for(let i=0;i<1000;i++){remote.set(`images/${i}.png`,'remote image');remote.set(`other/${i}.pdf`,'unrelated');}
-  const engine=new SyncEngine(settings(),'fake',local,remote.transport,undefined,async()=>{});await engine.sync();
+  const config=settings();config.rules[1]!.mode='upload';const engine=new SyncEngine(config,'fake',local,remote.transport,undefined,async()=>{});await engine.sync();
   assert.equal(engine.progress.phase,'idle',engine.progress.error);assert.equal(engine.tree.files.size,1);
   assert.equal(Object.values(engine.state.directories).flatMap(c=>c.children).filter(e=>!e.directory).length,1);
   local.set('images/10.png','local image',true);engine.mark('images/10.png');remote.reset();await engine.sync();

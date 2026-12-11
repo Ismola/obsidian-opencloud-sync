@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-11T14:14:30.163Z",
+  "platform": "Node 24, real loopback HTTP with synthetic WebDAV and Brotli-transforming proxy model; no mobile hardware",
+  "notes": 4000,
+  "ignoredImages": 10000,
+  "folders": 1368,
+  "elapsedMs": 10917,
+  "peakRssMiB": 420,
+  "resumedAt": 120,
+  "legacyTransformedGets": 1,
+  "measurements": [
+    {
+      "client": "direct",
+      "requests": 5377,
+      "downloads": 4000,
+      "files": 4000,
+      "conflicts": 0
+    },
+    {
+      "client": "compressing-proxy",
+      "requests": 5378,
+      "downloads": 4000,
+      "files": 4000,
+      "conflicts": 0
+    },
+    {
+      "client": "interrupted-import",
+      "requests": 5378,
+      "downloads": 3880,
+      "files": 4000,
+      "conflicts": 0
+    }
+  ],
+  "unchangedRequestsPerClient": 1,
+  "unchangedLocalReads": 0,
+  "passed": true
+}
