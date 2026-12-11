@@ -29,8 +29,9 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   events and a startup stat comparison. Do not hash every note on every poll.
 - Treat regex rules as ordered, validated policies. Excluded files must never
   be interpreted as deletions. Never traverse outside the configured remote root.
-- Keep progress, request counts, transfers, conflicts and last successful sync
-  visible in the status view. Do not put credentials or file contents in logs.
+- Keep the dashboard minimal: status, actions, active progress, last sync and
+  compact screen-awake control. Conflicts/errors remain visible when relevant;
+  request counts, detection, policies, history and recovery belong under Details. Do not put credentials or file contents in logs.
 - Explorer status icons are optional and on by default. Derive them from cached
   metadata without file reads or extra NAS requests. Batch changed row updates,
   avoid whole-vault scans on progress ticks and clean up observers/icons on unload.
@@ -75,6 +76,25 @@ Electron, filesystem or operating-system modules into the plugin bundle.
   settings or fight OS releases in a loop. Keep this independent of sync polling.
 
 ## Data integrity
+
+- Remote detection belongs to `src/sync/`: SSE is a hint only, never an authority
+  to mutate files. Route activations through the trigger manager, snapshot pending
+  work before awaiting and retain later arrivals. Keep bounded batch completion
+  promises and debounced hot-lane/checkpoint callbacks during event storms.
+- Existing settings without remoteDetection migrate to fixed polling, preserving
+  pollSeconds and old visibility behavior without adding focus checks. Fresh
+  installs use hybrid. Never reset transfer state when changing detection mode.
+- OpenCloud source disables SSE replay; do not rely on Last-Event-ID or empty IDs.
+  Every connection and periodic safety timer must reconcile ETags. Unknown scope,
+  including foreign-space move destinations with no source parent, needs a check.
+  Never suppress another device solely because it shares an initiator ID.
+- SSE uses authenticated browser streaming fetch; WebDAV retains requestUrl.
+  Do not add URL credentials, Node networking, TLS bypass or CORS circumvention.
+  Incompatible transports/endpoints must retain hybrid polling fallback.
+- Preserve small offline local-queue checkpoints even when detection timers are
+  suspended. Desktop/polling-only retain background behavior; mobile event-mode
+  resume and delayed timers must recover missed changes. Release all owned fetch,
+  reader, deadline, debounce and reconnect resources on teardown.
 
 - Explicit Reset local from NAS is a persisted read-only-on-NAS recovery mode.
   Per user instruction, replace local download-capable files and permanently

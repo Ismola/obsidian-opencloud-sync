@@ -1,0 +1,124 @@
+{
+  "inspectedAt": "2026-12-11",
+  "scope": "Source snapshots; only v9.3.0 was exercised on the configured NAS. Not a universal version guarantee.",
+  "versions": {
+    "v1.0.0": {
+      "endpoint": true,
+      "autoReplayDisabled": true,
+      "events": [
+        "file-locked",
+        "file-touched",
+        "file-unlocked",
+        "folder-created",
+        "item-moved",
+        "item-renamed",
+        "item-restored",
+        "item-trashed",
+        "link-created",
+        "link-removed",
+        "link-updated",
+        "postprocessing-finished"
+      ],
+      "source": "https://github.com/opencloud-eu/opencloud/blob/v1.0.0/services/sse/pkg/service/service.go",
+      "runtimeTested": false,
+      "sourceFetchStatus": 200
+    },
+    "v4.0.11": {
+      "endpoint": true,
+      "autoReplayDisabled": true,
+      "events": [
+        "file-locked",
+        "file-touched",
+        "file-unlocked",
+        "folder-created",
+        "item-moved",
+        "item-renamed",
+        "item-restored",
+        "item-trashed",
+        "link-created",
+        "link-removed",
+        "link-updated",
+        "postprocessing-finished"
+      ],
+      "source": "https://github.com/opencloud-eu/opencloud/blob/v4.0.11/services/sse/pkg/service/service.go",
+      "runtimeTested": false,
+      "sourceFetchStatus": 200
+    },
+    "v7.2.7": {
+      "endpoint": true,
+      "autoReplayDisabled": true,
+      "events": [
+        "file-locked",
+        "file-touched",
+        "file-unlocked",
+        "folder-created",
+        "item-moved",
+        "item-renamed",
+        "item-restored",
+        "item-trashed",
+        "link-created",
+        "link-removed",
+        "link-updated",
+        "postprocessing-finished",
+        "space-created",
+        "space-deleted",
+        "space-disabled"
+      ],
+      "source": "https://github.com/opencloud-eu/opencloud/blob/v7.2.7/services/sse/pkg/service/service.go",
+      "runtimeTested": false,
+      "sourceFetchStatus": 200
+    },
+    "v9.3.0": {
+      "endpoint": true,
+      "autoReplayDisabled": true,
+      "events": [
+        "file-locked",
+        "file-touched",
+        "file-unlocked",
+        "folder-created",
+        "item-metadata-changed",
+        "item-moved",
+        "item-renamed",
+        "item-restored",
+        "item-trashed",
+        "link-created",
+        "link-removed",
+        "link-updated",
+        "postprocessing-finished",
+        "space-created",
+        "space-deleted",
+        "space-disabled",
+        "space-enabled"
+      ],
+      "source": "https://github.com/opencloud-eu/opencloud/blob/v9.3.0/services/sse/pkg/service/service.go",
+      "runtimeTested": true,
+      "sourceFetchStatus": 200
+    },
+    "main": {
+      "endpoint": true,
+      "autoReplayDisabled": true,
+      "events": [
+        "file-locked",
+        "file-touched",
+        "file-unlocked",
+        "folder-created",
+        "item-metadata-changed",
+        "item-moved",
+        "item-renamed",
+        "item-restored",
+        "item-trashed",
+        "link-created",
+        "link-removed",
+        "link-updated",
+        "postprocessing-finished",
+        "space-created",
+        "space-deleted",
+        "space-disabled",
+        "space-enabled"
+      ],
+      "source": "https://github.com/opencloud-eu/opencloud/blob/main/services/sse/pkg/service/service.go",
+      "runtimeTested": false,
+      "sourceFetchStatus": 200
+    }
+  }
+}

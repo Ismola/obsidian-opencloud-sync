@@ -1,0 +1,16 @@
+{
+  "$kind": "http-request",
+  "order": 1000,
+  "method": "GET",
+  "url": "{{test_url}}",
+  "headers": {
+    "Accept": "text/event-stream"
+  },
+  "scripts": [
+    {
+      "type": "afterResponse",
+      "language": "text/javascript",
+      "code": "pm.test('Reject unauthenticated SSE',()=>pm.response.to.have.status(401)); pm.test('Never redirect credentials to a login page',()=>pm.expect(pm.response.headers.has('Location')).to.equal(false));"
+    }
+  ]
+}

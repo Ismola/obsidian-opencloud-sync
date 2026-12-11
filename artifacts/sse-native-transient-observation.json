@@ -1,0 +1,14 @@
+{
+  "platform": "Linux native Obsidian harness and real NAS",
+  "stage": "read-only GET observing an uploaded offline note after reconnect",
+  "result": "Harness aborted on requests.ConnectionError / RemoteDisconnected; this run was incomplete, not counted as a passing final validation.",
+  "priorChecks": [
+    "SSE create/edit/move/delete",
+    "fallback and automatic reconnect",
+    "realtime safety reconciliation",
+    "conflict preservation",
+    "offline pending queue survives reload"
+  ],
+  "fixtureCleaned": true,
+  "followup": "Read-only observation predicates now retain and count transient connection failures within the original deadline. Writes are never automatically replayed by this helper."
+}

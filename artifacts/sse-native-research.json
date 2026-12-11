@@ -1,0 +1,62 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.17",
+  "bundleSha256": "c68b1ce94e1bb09318d23705997ceee147a92e0813fab5633289427ebb8d084c",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "native_fetch_sse_probe",
+      "status": 200,
+      "stream": true,
+      "type": "text/event-stream",
+      "origin": "app://obsidian.md",
+      "events": [
+        {
+          "event": "folder-created",
+          "fields": [
+            "parentitemid",
+            "itemid",
+            "spaceid",
+            "initiatorid",
+            "etag",
+            "affecteduserids"
+          ],
+          "types": {
+            "parentitemid": "string",
+            "itemid": "string",
+            "spaceid": "string",
+            "initiatorid": "string",
+            "etag": "string",
+            "affecteduserids": "object"
+          }
+        },
+        {
+          "event": "folder-created",
+          "fields": [
+            "parentitemid",
+            "itemid",
+            "spaceid",
+            "initiatorid",
+            "etag",
+            "affecteduserids"
+          ],
+          "types": {
+            "parentitemid": "string",
+            "itemid": "string",
+            "spaceid": "string",
+            "initiatorid": "string",
+            "etag": "string",
+            "affecteduserids": "object"
+          }
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

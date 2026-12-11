@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { RemoteEntry, Settings, TransferRequest, TransferResponse, Transport } from './types';
 import { INTERNAL, safePath } from './rules';
-import { arrayBuffer, bytesEqual, SyncStoppedError } from './util';
+import { arrayBuffer, basicAuthorization, bytesEqual, SyncStoppedError } from './util';
 
 const BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/><d:resourcetype/><d:getcontentlength/><oc:fileid/></d:prop></d:propfind>';
 const parser=new XMLParser({removeNSPrefix:true, ignoreAttributes:false, processEntities:false, parseTagValue:false, trimValues:true});
@@ -60,7 +60,7 @@ export class DavClient {
     const root=settings.remotePath.replace(/^\/+|\/+$/g,'');safePath(root,true);
     if(!settings.spaceId || /[\/\\?#\x00-\x1f]/.test(settings.spaceId))throw new Error('Enter a valid Space ID.');
     this.root=origin.toString().replace(/\/+$/,'')+'/remote.php/dav/spaces/'+encodeURIComponent(settings.spaceId)+(root?'/'+root.split('/').map(encodeURIComponent).join('/'):'');
-    this.auth='Basic '+btoa(Array.from(new TextEncoder().encode(settings.username+':'+password),c=>String.fromCharCode(c)).join(''));
+    this.auth=basicAuthorization(settings.username,password);
   }
   url(path:string):string {safePath(path,true);return this.root+'/'+path.split('/').map(encodeURIComponent).join('/');}
   resetMetrics():void {this.requests=0;this.bytes=0;}

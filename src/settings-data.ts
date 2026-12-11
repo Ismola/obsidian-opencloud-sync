@@ -1,5 +1,6 @@
 import { DEFAULTS } from './types';
 import type { Rule,Settings } from './types';
+import { detectionSettings } from './sync/config';
 const legacy:Rule[]=[
   {name:'Notes',kind:'extensions',pattern:'md,txt',mode:'both'},
   {name:'Embedded images',kind:'extensions',pattern:'png,jpg,jpeg,gif,webp,avif,svg,bmp,heic,heif',mode:'upload',embeddedOnly:true}
@@ -17,7 +18,7 @@ export function upgradedRules(rules:Rule[]):Rule[] {
   return next;
 }
 export function upgradedSettings(saved:Partial<Settings>|null):Settings {
-  return {...structuredClone(DEFAULTS),...saved,rules:upgradedRules(saved?.rules??DEFAULTS.rules)};
+  return {...structuredClone(DEFAULTS),...saved,rules:upgradedRules(saved?.rules??DEFAULTS.rules),remoteDetection:detectionSettings(saved?.remoteDetection,!!saved,saved?.pollSeconds??DEFAULTS.pollSeconds)};
 }
 export function targetRules(rules:Rule[]):Omit<Rule,'maxDownloadMB'>[]{return rules.map(({maxDownloadMB:_limit,...rule})=>rule);}
 export function sameRemoteTarget(oldTarget:string,newTarget:string):boolean {

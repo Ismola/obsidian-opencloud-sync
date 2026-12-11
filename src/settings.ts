@@ -38,9 +38,27 @@ export class SyncSettingsTab extends PluginSettingTab {
     new Setting(root).setName('Test a path').addText(c=>c.setPlaceholder('Notes/example.txt').onChange(v=>{
       sample=v;try{const rules=new Rules(draft.rules);const rule=rules.rule(sample);preview.setText(rule?`${rule.name}: ${rule.mode}${rule.embeddedOnly?' (requires an embed for upload)':''}${rule.referencedOnly?' (requires a note or Canvas reference)':''}${rule.maxDownloadMB?`; maximum download ${rule.maxDownloadMB} MB`:''}`:'Excluded');}catch(error){preview.setText((error as Error).message);}
     }));
+    new Setting(root).setName('Remote change detection').setHeading();
+    const detection=draft.remoteDetection;
+    new Setting(root).setName('Detection mode').setDesc('Events only trigger guarded ETag checks. Existing installations keep polling until you choose another mode.').addDropdown(c=>c.addOptions({hybrid:'Hybrid — SSE + Polling',realtime:'Real-time — SSE',polling:'Polling only'}).setValue(detection.mode).onChange(v=>{detection.mode=v as typeof detection.mode;this.render();}));
+    if(detection.mode!=='realtime'){
+      new Setting(root).setName('Polling strategy').setDesc('Hybrid polls while the event connection is unavailable. Adaptive polling slows down when idle.').addDropdown(c=>c.addOptions({fixed:'Fixed',adaptive:'Adaptive'}).setValue(detection.pollingStrategy).onChange(v=>{detection.pollingStrategy=v as typeof detection.pollingStrategy;this.render();}));
+      if(detection.pollingStrategy==='fixed')new Setting(root).setName('Remote check interval').setDesc('Seconds between periodic checks. An unchanged tree uses one metadata request.').addText(c=>c.setValue(String(draft.pollSeconds)).onChange(v=>draft.pollSeconds=Number(v)));
+      else {
+        new Setting(root).setName('Minimum polling interval').setDesc('Seconds after activity or reconnection; 1–3600.').addText(c=>{c.inputEl.type='number';c.inputEl.min='1';c.inputEl.max='3600';c.setValue(String(detection.minPollSeconds)).onChange(v=>detection.minPollSeconds=Number(v));});
+        new Setting(root).setName('Maximum polling interval').setDesc('Maximum idle interval in seconds; at least the minimum.').addText(c=>{c.inputEl.type='number';c.inputEl.min='1';c.inputEl.max='3600';c.setValue(String(detection.maxPollSeconds)).onChange(v=>detection.maxPollSeconds=Number(v));});
+      }
+    }
+    if(detection.mode!=='polling'){
+      new Setting(root).setName('Reconciliation interval').setDesc('Safety ETag check in seconds (30–86400). Always active, including when SSE is unavailable in Real-time mode.').addText(c=>{c.inputEl.type='number';c.inputEl.min='30';c.inputEl.max='86400';c.setValue(String(detection.reconciliationSeconds)).onChange(v=>detection.reconciliationSeconds=Number(v));});
+      new Setting(root).setName('Automatic event reconnection').setDesc('Reconnect with bounded backoff and jitter. Authentication failures wait for a manual retry or configuration change.').addToggle(c=>c.setValue(detection.autoReconnect).onChange(v=>detection.autoReconnect=v));
+    }
+    new Setting(root).setName('Sync on startup').setDesc('Check when the plugin starts. Establishing an SSE connection always reconciles missed events.').addToggle(c=>c.setValue(detection.onStartup).onChange(v=>detection.onStartup=v));
+    new Setting(root).setName('Sync on reconnect').addToggle(c=>c.setValue(detection.onReconnect).onChange(v=>detection.onReconnect=v));
+    new Setting(root).setName('Sync on resume').setDesc('Check when Obsidian returns from the background. Mobile operating systems may suspend connections.').addToggle(c=>c.setValue(detection.onResume).onChange(v=>detection.onResume=v));
+    new Setting(root).setName('Sync on focus').addToggle(c=>c.setValue(detection.onFocus).onChange(v=>detection.onFocus=v));
     new Setting(root).setName('Performance').setHeading();
     new Setting(root).setName('Keep screen awake in sync dashboard').setDesc('On by default. Keeps the screen on only while the OpenCloud Sync tab is active and Obsidian is in the foreground. Other tabs use the normal screen timeout.').addToggle(c=>c.setValue(draft.keepScreenAwake).onChange(v=>draft.keepScreenAwake=v));
-    new Setting(root).setName('Remote check interval').setDesc('Seconds between checks. An unchanged tree uses one metadata request.').addText(c=>c.setValue(String(draft.pollSeconds)).onChange(v=>draft.pollSeconds=Number(v)));
     new Setting(root).setName('Upload delay').setDesc('Milliseconds after editing before syncing; minimum 200.').addText(c=>c.setValue(String(draft.debounceMs)).onChange(v=>draft.debounceMs=Number(v)));
     new Setting(root).setName('Concurrent transfers').setDesc('Maximum between 1 and 8. Automatically reduced after temporary server errors. Use 1 for a busy NAS.').addText(c=>c.setValue(String(draft.concurrency)).onChange(v=>draft.concurrency=Number(v)));
     new Setting(root).setName('Propagate note deletions').setDesc('Off by default. Applies to two-way rules only. Local deletions use WebDAV DELETE; OpenCloud manages retention. Remote note removals use Obsidian trash. Old synced folders are removed locally only when empty and confirmed absent from the NAS.').addToggle(c=>c.setValue(draft.syncDeletions).onChange(v=>draft.syncDeletions=v));

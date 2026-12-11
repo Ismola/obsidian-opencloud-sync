@@ -1,5 +1,50 @@
 # Large vaults, concurrent clients and recovery
 
+## Hybrid detection in 0.1.18
+
+The [50,000-note run](../artifacts/stress-hybrid-50000.json) passed with three
+independent clients over real loopback WebDAV and SSE. Its complex folder shape
+uses the same synthetic large-vault generator as the existing move workload.
+The complete run took **116.1 seconds**, including **62.6 seconds** for three cold
+imports and deliberate waits for failure/reconnection and safety reconciliation.
+The aggregate Node peak RSS was **1,751 MiB**, covering the fixture server, three
+in-memory vaults, caches and tests; it is not an individual device memory budget.
+Client latency profiles in this workload are scaled to 0/1/2 ms. The separate
+eight-client mixed-network regression exercises stronger delays, byte-rate
+limits and disconnections; these numbers are not NAS/mobile throughput claims.
+
+All three final unchanged checks used **one WebDAV request, zero local reads and
+zero state writes**. All three connected clients made **zero WebDAV requests**
+during the measured three-second idle window. That short real-time sample does
+not establish a 24-hour hardware measurement. A separate deterministic run of
+the actual coordinator, over a virtual quiet day excluding startup, counted
+43,200 two-second polling checks versus 288 five-minute hybrid reconciliations:
+**99.33% fewer idle checks** under those modeled conditions. Connections, remote
+events, transfers, focus/resume, retries and reconnect checks add work in practice.
+
+SSE messages never contain transfer instructions. Accepted events coalesce for
+250 ms (maximum grouping wait two seconds) before ordinary incremental ETag
+reconciliation. A running batch snapshots its triggers and retains new arrivals
+for a later batch. Two shared completion promises bound storm memory; local hot
+lanes and offline checkpoints debounce separately rather than rescanning/writing
+per event. The resource-ID event index refreshes only after a changed root ETag.
+The workload rejected 1,000 foreign-space events per client without WebDAV work;
+ambiguous cross-space moves still check the root to protect correctness.
+
+While connected, normal frequent polling stops. Existing transfer-time core
+metadata observation remains during large attachment downloads, as do pending
+job retries and independent safety reconciliations. A server without streaming
+support uses hybrid fallback; it does not receive the modeled quiet-SSE savings.
+Adaptive fallback expands idle checks from 2 to 60 seconds and returns to the
+minimum with activity, independently of error cooldown/backoff.
+
+The [native Linux/NAS check](../artifacts/obsidian-hybrid.json) verifies real
+stream delivery, an idle five-second window without WebDAV traffic, automatic
+fallback/reconnection and actual safety-timer recovery. Quiet connections on this
+path sometimes delayed their first readable headers; the test uses an isolated
+synthetic mutation to stimulate delivery. No production keepalive configuration
+was changed, and buffering/CORS/proxy differences remain deployment-specific.
+
 ## Referenced attachments without delaying notes in 0.1.16
 
 Missing attachment references resolve against compact per-directory names.

@@ -1,0 +1,39 @@
+No authorization data found. Please use the `postman login` command.
+Refer:https://learning.postman.com/docs/postman-cli/postman-cli-options/#postman-login
+
+Running your collection...
+postman
+
+OpenCloud SSE authentication rejection
+
+Root missing-auth
+
+  GET https://cloud.example.com/ocs/v2.php/apps/notifications/api/v1/notifications/sse [401 Unauthorized, 1010 B, 1279 ms]
+  Pass  Reject unauthenticated SSE
+  Pass  Never redirect credentials to a login page
+
+Root invalid-app-token
+
+  GET https://cloud.example.com/ocs/v2.php/apps/notifications/api/v1/notifications/sse [401 Unauthorized, 1010 B, 356 ms]
+  Pass  Reject unauthenticated SSE
+  Pass  Never redirect credentials to a login page
+
+---------------------------------------------------------------------------
+|                         |              executed |                failed |
+--------------------------+-----------------------+------------------------
+|              iterations |                     1 |                     0 |
+--------------------------+-----------------------+------------------------
+|                requests |                     2 |                     0 |
+--------------------------+-----------------------+------------------------
+|            test-scripts |                     2 |                     0 |
+--------------------------+-----------------------+------------------------
+|      prerequest-scripts |                     0 |                     0 |
+--------------------------+-----------------------+------------------------
+|              assertions |                     4 |                     0 |
+---------------------------------------------------------------------------
+| total run duration: 1804 ms                                             |
+---------------------------------------------------------------------------
+| total data received: 0 B (approx)                                       |
+---------------------------------------------------------------------------
+| average response time: 818 ms [min: 356 ms, max: 1279 ms, s.d.: 461 ms] |
+---------------------------------------------------------------------------

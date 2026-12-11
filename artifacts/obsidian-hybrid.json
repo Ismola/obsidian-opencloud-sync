@@ -1,0 +1,151 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.18",
+  "hybridFixture": true,
+  "bundleSha256": "ab32596bf0e8c95f7efdbe9713730c3f465419ed615865fc596a86cd2ef9afb4",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "automatic_new_md_upload",
+      "elapsedMs": 6350
+    },
+    {
+      "name": "automatic_md_edit_upload",
+      "elapsedMs": 1337
+    },
+    {
+      "name": "automatic_md_edit_download",
+      "elapsedMs": 3181
+    },
+    {
+      "name": "automatic_txt_upload",
+      "elapsedMs": 2050
+    },
+    {
+      "name": "automatic_txt_download",
+      "elapsedMs": 3268
+    },
+    {
+      "name": "automatic_embedded_image_upload",
+      "elapsedMs": 2867
+    },
+    {
+      "name": "nas_images_and_other_files_not_downloaded",
+      "passed": true
+    },
+    {
+      "name": "automatic_conflict_preserves_both_versions",
+      "passed": true
+    },
+    {
+      "name": "visual_conflict_resolution_engine",
+      "passed": true
+    },
+    {
+      "name": "resolved_conflict_copy_and_empty_root_removed",
+      "passed": true
+    },
+    {
+      "name": "existing_configuration_keeps_fixed_polling",
+      "passed": true
+    },
+    {
+      "name": "native_authenticated_stream_suppresses_idle_polling",
+      "passed": true,
+      "idleSeconds": 5,
+      "webdavRequests": 0
+    },
+    {
+      "name": "native_remote_sse_create_or_edit",
+      "passed": true,
+      "elapsedMs": 2064
+    },
+    {
+      "name": "native_remote_sse_create_or_edit",
+      "passed": true,
+      "elapsedMs": 2357
+    },
+    {
+      "name": "native_sse_folder_move_and_deletion",
+      "passed": true
+    },
+    {
+      "name": "native_hybrid_fallback_continues_webdav_during_injected_stream_failure",
+      "passed": true
+    },
+    {
+      "name": "native_sse_automatically_recovers_and_reconciles",
+      "passed": true
+    },
+    {
+      "name": "native_realtime_avoids_frequent_polling_and_real_safety_timer_recovers_missed_event",
+      "passed": true,
+      "reconciliationSeconds": 30
+    },
+    {
+      "name": "native_hybrid_keeps_both_conflict_versions_and_existing_resolution",
+      "passed": true
+    },
+    {
+      "name": "native_detection_dashboard_visible",
+      "passed": true
+    },
+    {
+      "name": "offline_edits_queue_without_nas_requests",
+      "passed": true
+    },
+    {
+      "name": "small_offline_queue_survives_plugin_reload_without_rewriting_cache",
+      "passed": true
+    },
+    {
+      "name": "online_event_automatically_resumes_queued_edits",
+      "passed": true,
+      "elapsedMs": 3694
+    },
+    {
+      "name": "last_sync_includes_localized_date_and_time",
+      "passed": true
+    },
+    {
+      "name": "minimal_dashboard_hides_diagnostics_and_preserves_expanded_details",
+      "passed": true,
+      "detailsCollapsed": true,
+      "recoveryHidden": true,
+      "policiesHidden": true,
+      "activityHidden": true,
+      "idleProgressHidden": true,
+      "technicalCountersHidden": true,
+      "taglineRemoved": true
+    },
+    {
+      "name": "mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow",
+      "passed": true,
+      "overflow": false,
+      "awakeHeight": 74.875,
+      "buttonHeights": [
+        44,
+        44,
+        44
+      ],
+      "awakeDescriptionInsideControl": true,
+      "settingsAccessible": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    },
+    {
+      "name": "read_only_probe_transient_errors",
+      "count": 0
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing."
+  ]
+}

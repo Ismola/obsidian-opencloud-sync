@@ -1,0 +1,5 @@
+{
+  "$kind": "collection",
+  "name": "OpenCloud SSE authentication rejection",
+  "description": "Finite negative authentication checks only. Positive stream framing and event delivery are tested with scripts/obsidian-live.py and tests/hybrid.test.ts; requestUrl/Postman buffered response APIs cannot establish an endless stream."
+}

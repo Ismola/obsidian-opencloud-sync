@@ -1,4 +1,4 @@
-import { Plugin, TFile, TFolder, Notice, normalizePath, requestUrl } from 'obsidian';
+import { Plugin, Platform,TFile, TFolder, Notice, normalizePath, requestUrl } from 'obsidian';
 import type { Settings, State, Progress } from './types';
 import { DEFAULTS, emptyState, idleProgress } from './types';
 import { SyncEngine, targetKey } from './engine';
@@ -8,19 +8,25 @@ import { SyncStatusView, VIEW_TYPE } from './view';
 import { Rules } from './rules';
 import { ExplorerStatus } from './explorer';
 import { FailureAlerts } from './alerts';
-import { SyncStoppedError } from './util';
+import { basicAuthorization,SyncStoppedError } from './util';
 import { sameRemoteTarget,upgradedSettings } from './settings-data';
+import { validateDetection } from './sync/config';
+import { RemoteEventFilter } from './sync/events';
+import { SseListener,sseEndpoint } from './sync/sse';
+import { SyncTriggerManager,disabledDetection } from './sync/triggers';
+import type { DetectionSnapshot,SyncTrigger } from './sync/triggers';
 
 export default class OpenCloudSync extends Plugin {
   settings:Settings=structuredClone(DEFAULTS);engine:SyncEngine|null=null;
   progress:Progress=idleProgress();local!:ObsidianVault;
   private explorer:ExplorerStatus|undefined;
   history:{at:number;phase:string;path:string}[]=[];
-  private status!:HTMLElement;private timer:number|undefined;private debounce:number|undefined;
+  private status!:HTMLElement;
+  private triggers:SyncTriggerManager|undefined;
+  remoteDetection:DetectionSnapshot=disabledDetection();
   private renderTimer:number|undefined;private lastEvent='';private stopping=false;
   private saved:State|undefined;private writeQueue:Promise<void>=Promise.resolve();
   private configuration:Promise<void>=Promise.resolve();private generation=0;
-  private failures=0;
   private failureAlerts=new FailureAlerts();
   private failureNotice:Notice|undefined;
   resetting=false;
@@ -58,9 +64,15 @@ export default class OpenCloudSync extends Plugin {
     this.app.workspace.onLayoutReady(()=>{
       void this.local.initializeEmbeds().then(()=>this.start()).catch(error=>this.showError(error));
     });
-    this.registerDomEvent(document,'visibilitychange',()=>{if(!document.hidden)void this.syncNow();});
-    this.registerDomEvent(window,'online',()=>void this.syncNow());
-    this.registerDomEvent(window,'offline',()=>void this.syncNow());
+    this.registerDomEvent(document,'visibilitychange',()=>{
+      if(document.hidden){if(Platform.isMobile&&this.settings.remoteDetection.mode!=='polling')this.triggers?.suspend();}
+      else {this.triggers?.setOnline(navigator.onLine!==false);this.triggers?.resume();}
+    });
+    this.registerDomEvent(window,'focus',()=>{if(!document.hidden){this.triggers?.setOnline(navigator.onLine!==false);this.triggers?.focus();}});
+    this.registerDomEvent(window,'online',()=>this.triggers?.setOnline(true));
+    this.registerDomEvent(window,'offline',()=>{
+      this.triggers?.setOnline(false);void this.syncNow('RECONNECT');
+    });
   }
   private showError(error:unknown):void {
     this.progress={...this.progress,phase:'error',error:error instanceof Error?error.message:'Synchronization failed.'};this.update(this.progress);
@@ -118,12 +130,12 @@ export default class OpenCloudSync extends Plugin {
   }
   private async start(resetLocal=false):Promise<void> {
     const generation=++this.generation;
-    this.failures=0;
     this.stopping=false;
     if(!this.settings.enabled){this.update({...idleProgress(),phase:'paused'});return;}
     const token=this.app.secretStorage.getSecret(this.settings.secretName);
     if(!token)throw new Error('Select an OpenCloud app token from the Obsidian keychain.');
     new Rules(this.settings.rules);
+    validateDetection(this.settings.remoteDetection);
     this.saved=resetLocal?await this.readCache(true):await this.readState();
     if(this.stopping||generation!==this.generation)return;
     this.engine=new SyncEngine(this.settings,token,this.local,async request=>{
@@ -132,37 +144,56 @@ export default class OpenCloudSync extends Plugin {
     },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path),(target,paths)=>this.persistQueue(target,paths));
     if(resetLocal)await this.engine.beginRecovery();
     this.explorer?.configure();
-    this.armPoll();void this.syncNow();
-  }
-  private armPoll():void {
-    if(this.timer!==undefined)window.clearTimeout(this.timer);
-    if(this.stopping||!this.settings.enabled||navigator.onLine===false)return;
-    const delay=(this.progress.phase==='error'||this.progress.failed>0)?Math.min(60000,Math.max(10000,this.settings.pollSeconds*1000)*2**Math.max(0,this.failures-1)*(.9+Math.random()*.2)):this.settings.pollSeconds*1000;
-    this.timer=window.setTimeout(()=>void this.syncNow(),delay);
+    const engine=this.engine;
+    const filter=new RemoteEventFilter(this.settings.spaceId,engine.state,path=>engine.rules.mode(path)==='ignore',()=>engine.pending>0);
+    this.triggers=new SyncTriggerManager({settings:this.settings.remoteDetection,pollSeconds:this.settings.pollSeconds,debounceMs:this.settings.debounceMs,online:navigator.onLine!==false,
+      execute:async()=>{
+        try {
+          // Bulk conflict actions also own engine.active. Wait for their barrier,
+          // then run a fresh check instead of joining and losing this trigger.
+          await engine.flush();
+          if(this.stopping||engine!==this.engine)return {success:false,changed:false,retry:false};
+          const before=engine.state.directories['']?.etag;
+          await engine.sync();
+          if(this.settings.remoteDetection.mode!=='polling')filter.refresh();
+          const progress=engine.progress;
+          return {success:(progress.phase==='idle'||progress.phase==='retrying')&&!progress.failed,
+            changed:before!==engine.state.directories['']?.etag||!!(progress.uploads+progress.downloads+progress.moves),
+            retry:progress.phase==='retrying'||engine.pending>0||engine.pendingFolders>0,complete:progress.scanComplete};
+        } catch(error){this.showError(error);return {success:false,changed:false,retry:true};}
+      },
+      localWhileBusy:()=>{if(engine.running)void engine.sync().catch(error=>this.showError(error));},
+      checkpoint:async()=>{try{await engine.checkpoint();}catch(error){this.showError(error);}},
+      changed:state=>{this.remoteDetection=state;if(!this.stopping)this.update(this.progress);}
+    });
+    if(this.settings.remoteDetection.mode!=='polling'){
+      const manager=this.triggers;
+      const listener=new SseListener(sseEndpoint(this.settings.url),basicAuthorization(this.settings.username,token),
+        typeof globalThis.fetch==='function'?globalThis.fetch.bind(globalThis):undefined,
+        event=>manager.event(event.event,filter.accept(event)),state=>manager.connection(state),this.settings.remoteDetection.autoReconnect);
+      manager.attach(listener);
+    }
+    this.triggers.start();
+    if(document.hidden&&Platform.isMobile&&this.settings.remoteDetection.mode!=='polling')this.triggers.suspend();
   }
   private changed(path:string):void {
     this.explorer?.changed(path);
     if(this.local?.applying.has(path)||!this.engine||!this.settings.enabled)return;
+    if(this.engine.rules.mode(path)==='ignore')return;
     this.engine.mark(path);
-    if(this.debounce!==undefined)window.clearTimeout(this.debounce);
-    this.debounce=window.setTimeout(()=>{void this.syncNow();},this.settings.debounceMs);
+    this.triggers?.notify('LOCAL_CHANGE');
   }
-  async syncNow():Promise<void> {
+  async syncNow(trigger:SyncTrigger='MANUAL'):Promise<void> {
     if(this.stopping||!this.settings.enabled||!this.engine)return;
     if(navigator.onLine===false){
+      this.triggers?.setOnline(false);
       this.showError(new Error('Offline. Local changes are queued until the connection returns.'));
       try{await this.engine.checkpoint();}catch(error){this.showError(error);}
-      this.armPoll();return;
+      return;
     }
-    const engine=this.engine;const alreadyRunning=engine.running;
-    try {await engine.sync();}catch(error){this.showError(error);}
-    finally {
-      if(engine===this.engine&&!this.stopping){
-        if(!alreadyRunning)this.failures=(engine.progress.phase==='error'||engine.progress.failed>0)?Math.min(6,this.failures+1):0;
-        this.armPoll();
-      }
-    }
+    this.triggers?.setOnline(true);await this.triggers?.request(trigger);
   }
+  retryEventConnection():void {this.triggers?.retryConnection();}
   private update(progress:Progress):void {
     this.progress=progress;
     const alert=this.failureAlerts.update(progress,(this.engine?.pending??0)+(this.engine?.pendingFolders??0),{
@@ -179,7 +210,9 @@ export default class OpenCloudSync extends Plugin {
       const notice=this.failureNotice=new Notice(fragment,7000);open.onclick=()=>{notice.hide();void this.openStatus().catch(error=>new Notice((error as Error).message));};
     }
     const state=progress.phase==='error'?'error':progress.phase==='paused'?'paused':progress.phase==='idle'?(progress.conflicts?`${progress.conflicts} conflicts`:'up to date'):progress.phase;
-    this.status?.setText('OpenCloud: '+state);
+    const detection=this.remoteDetection;
+    const detail=this.settings.remoteDetection.mode==='realtime'&&detection.sse!=='CONNECTED'?' · SSE '+detection.sse.toLowerCase():'';
+    this.status?.setText('OpenCloud: '+state+detail);
     const event=progress.phase+':'+progress.current;
     if(progress.current&&(progress.phase==='uploading'||progress.phase==='downloading'||progress.phase==='moving')&&event!==this.lastEvent) {
       this.history.unshift({at:Date.now(),phase:progress.phase,path:progress.current});this.history=this.history.slice(0,30);this.lastEvent=event;
@@ -191,6 +224,7 @@ export default class OpenCloudSync extends Plugin {
   }
   async configure(settings:Settings):Promise<void> {
     new Rules(settings.rules);
+    validateDetection(settings.remoteDetection);
     const limit=Number(settings.remoteDeletionLimit??0);
     if(!Number.isSafeInteger(limit)||limit<0)throw new Error('Remote deletion limit must be a whole number of 0 or more. Use 0 for unlimited.');
     settings.remoteDeletionLimit=limit;
@@ -237,8 +271,7 @@ export default class OpenCloudSync extends Plugin {
   }
   private async stop():Promise<void> {
     this.stopping=true;this.generation++;
-    if(this.timer!==undefined)window.clearTimeout(this.timer);
-    if(this.debounce!==undefined)window.clearTimeout(this.debounce);
+    this.triggers?.stop();this.triggers=undefined;
     this.engine?.stop();
     try{await this.engine?.flush();}catch(error){if(!(error instanceof SyncStoppedError))throw error;}
     await this.engine?.checkpoint();await this.writeQueue.catch(()=>undefined);
@@ -246,7 +279,7 @@ export default class OpenCloudSync extends Plugin {
   onunload():void {
     this.failureNotice?.hide();
     for(const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE))if(leaf.view instanceof SyncStatusView)leaf.view.stopKeepingAwake();
-    this.stopping=true;if(this.timer!==undefined)window.clearTimeout(this.timer);if(this.debounce!==undefined)window.clearTimeout(this.debounce);
+    this.stopping=true;this.triggers?.stop();this.triggers=undefined;
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);this.engine?.stop();
   }
 }

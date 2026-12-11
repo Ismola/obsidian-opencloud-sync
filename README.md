@@ -9,6 +9,9 @@ OpenCloud server. Supports desktop and mobile APIs without a companion server.
 
 - Automatically uploads local edits after a short delay and checks for remote
   changes while Obsidian is open.
+- Version 0.1.18 adds hybrid SSE detection with ETag safety
+  reconciliation, optional adaptive polling and automatic fallback. Existing
+  configurations keep fixed polling. See [remote detection](docs/SSE.md).
 - Uses persistent **folder ETags**: an unchanged remote tree needs one metadata
   request, regardless of the number of cached notes.
 - Transfers discovered notes before the full initial folder scan finishes,
@@ -75,9 +78,41 @@ The first sync discovers matching remote files and reconciles existing local
 files. If both sides have different content without a common baseline, neither
 version is silently overwritten: a conflict is shown instead.
 
+## Remote change detection
+
+The minimal dashboard shows status, actions, last sync with date/time and a compact screen-awake
+control. Errors and conflicts appear when needed. Expand **Details** for connection
+diagnostics, request counters, file rules, recent activity and NAS recovery.
+
+**Settings → OpenCloud Sync → Remote change detection** provides **Hybrid —
+SSE + Polling**, **Real-time — SSE**, and **Polling only**. New installations
+default to hybrid; existing saved configurations retain fixed polling and their
+current interval. SSE uses the existing app credential and OpenCloud's built-in
+notification stream; no server service is installed.
+
+When connected, events trigger incremental ETag checks and a safety reconciliation
+runs every five minutes by default. Hybrid automatically polls when the stream
+is unavailable and retries the connection. Realtime keeps safety checks but
+does not enable frequent fallback polling. Local edits and manual sync work in
+every mode. Adaptive polling slows down during inactivity; fixed polling retains
+a predictable interval. Changes received during an active sync are retained for
+a follow-up check.
+
+Expand **Details** in the dashboard for the active mechanism, stream
+state, last event/trigger/reconciliation, next check and fallback reason. Use
+**Retry event connection** after checking a reported connection problem.
+Streaming fetch can be affected by WebView CORS and proxy buffering. Mobile
+suspension is handled by reconnect/reconciliation; continuous background sync
+is not promised.
+
+See [configuration, compatibility and troubleshooting](docs/SSE.md), the
+[architecture diagram](docs/ARCHITECTURE.md) and [validation](docs/TESTING.md).
+Available in version 0.1.18. Existing configurations retain polling until you
+select Hybrid in settings.
+
 ## Reset local from NAS
 
-Use **Reset local from NAS** in the dashboard or settings when you want to discard
+Use **Reset local from NAS** under dashboard **Details**, or in settings when you want to discard
 local changes and rebuild synchronization from the NAS. The confirmation explains
 that this **permanently replaces local files and deletes local-only files, without
 backups or local trash**. It applies to **Both ways** and **Download only** rules;

@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-11T16:03:40.040Z",
+  "platform": "Node 24; real loopback WebDAV + SSE, three independent engines; no phone hardware",
+  "notes": 2000,
+  "clients": 3,
+  "elapsedMs": 43316,
+  "peakRssMiB": 360,
+  "rounds": [
+    {
+      "name": "cold-import",
+      "elapsedMs": 3795
+    },
+    {
+      "name": "mass-remote-edits",
+      "elapsedMs": 340
+    },
+    {
+      "name": "held-download-with-create-move-delete",
+      "elapsedMs": 26
+    },
+    {
+      "name": "offline-client-reconnect",
+      "elapsedMs": 418
+    },
+    {
+      "name": "peers-receive-offline-edit",
+      "elapsedMs": 0
+    },
+    {
+      "name": "local-write-with-self-event-echo",
+      "elapsedMs": 0
+    },
+    {
+      "name": "automatic-sse-recovery",
+      "elapsedMs": 0
+    },
+    {
+      "name": "periodic-reconciliation-without-delivery",
+      "elapsedMs": 0
+    },
+    {
+      "name": "prepare-idle-check",
+      "elapsedMs": 0
+    }
+  ],
+  "streamOpens": 9,
+  "eventFrames": 1833,
+  "foreignEventsIgnored": [
+    1000,
+    1000,
+    1000
+  ],
+  "sseReconnects": [
+    2,
+    2,
+    1
+  ],
+  "warm": [
+    {
+      "requests": 1,
+      "localReads": 0,
+      "persists": 0
+    },
+    {
+      "requests": 1,
+      "localReads": 0,
+      "persists": 0
+    },
+    {
+      "requests": 1,
+      "localReads": 0,
+      "persists": 0
+    }
+  ],
+  "idleThreeSecondsRequests": [
+    0,
+    0,
+    0
+  ],
+  "virtualDayChecksExcludingStartup": {
+    "polling": 43200,
+    "hybrid": 288
+  },
+  "passed": true
+}

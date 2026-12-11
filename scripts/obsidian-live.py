@@ -90,13 +90,20 @@ def evaluate(expression, timeout=120):
             sock.close()
 
 
+read_observation_errors = 0
 def wait_for(fn, seconds=40):
+    global read_observation_errors
     deadline = time.monotonic()+seconds
     while time.monotonic() < deadline:
-        if fn():
-            return
+        try:
+            if fn():
+                return
+        except (requests.ConnectionError, requests.Timeout):
+            # These predicates only observe remote GETs; never replay a write
+            # whose result is uncertain. Retain the observation-failure count.
+            read_observation_errors += 1
         time.sleep(.15)
-    status = evaluate('({progress:app.plugins.plugins["opencloud-sync"].progress,conflicts:app.plugins.plugins["opencloud-sync"].engine?.state.conflicts})')
+    status = evaluate('({progress:app.plugins.plugins["opencloud-sync"].progress,detection:app.plugins.plugins["opencloud-sync"].remoteDetection,conflicts:app.plugins.plugins["opencloud-sync"].engine?.state.conflicts})')
     raise AssertionError('Timeout waiting for propagation: '+json.dumps(status))
 
 
@@ -164,8 +171,8 @@ def record(name, elapsed=None, **values):
         result['elapsedMs'] = round(elapsed*1000)
     results.append(result)
     print(json.dumps(result), flush=True)
-    report_name=('obsidian-attachments-'+json.loads((ROOT/'manifest.json').read_text())['version']+'.json') if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 'obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
-    (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
+    report_name='obsidian-hybrid.json' if os.environ.get('OCS_HYBRID_FIXTURE') else ('obsidian-attachments-'+json.loads((ROOT/'manifest.json').read_text())['version']+'.json') if os.environ.get('OCS_ATTACHMENT_FIXTURE') else 'obsidian-downloads.json' if os.environ.get('OCS_DOWNLOAD_FIXTURE') else 'obsidian-network.json' if os.environ.get('OCS_NETWORK_FIXTURE') else 'obsidian-moves.json' if os.environ.get('OCS_MOVE_FIXTURE') else 'obsidian-reset-local.json' if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else 'obsidian-awake.json' if os.environ.get('OCS_AWAKE_ONLY') else 'obsidian-bulk-conflicts.json' if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else 'obsidian-desktop.json'
+    (ROOT/'artifacts'/report_name).write_text(json.dumps({'platform': 'Obsidian 1.15.1, Linux desktop, real OpenCloud NAS', 'pluginVersion': json.loads((ROOT/'manifest.json').read_text())['version'], 'hybridFixture': bool(os.environ.get('OCS_HYBRID_FIXTURE')), 'bundleSha256': hashlib.sha256((plugin/'main.js').read_bytes()).hexdigest(), 'results': results, 'limitations': ['Android/iOS hardware not tested.', 'Screenshots of narrow desktop layout do not constitute mobile hardware testing.']+(['HTTP 500 fixture responses are deliberately injected; the intermittent NAS failure was not reproduced.'] if os.environ.get('OCS_SERVER_ERROR_FIXTURE') else [])+(['Screen wake-lock tab and lifecycle checks use a controlled browser API and foreground state; the real desktop API observation is recorded separately.'] if os.environ.get('OCS_AWAKE_FIXTURE') else [])+(['A single PROPFIND 403 is deliberately injected to verify partial bulk-resolution recovery.'] if os.environ.get('OCS_BULK_CONFLICT_FIXTURE') else [])+(['One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks.'] if os.environ.get('OCS_RESET_LOCAL_FIXTURE') else [])}, indent=2)+'\n')
 
 
 discovery_fixture = bool(os.environ.get('OCS_DISCOVERY_FIXTURE'))
@@ -795,6 +802,81 @@ if os.environ.get('OCS_ATTACHMENT_FIXTURE'):
     evaluate('(()=>{app.setting.close();return true;})()')
     record('attachment_filter_settings_visible',**controls)
 
+
+if os.environ.get('OCS_HYBRID_FIXTURE'):
+    def wait_stream_connected(seconds=40):
+        deadline=time.monotonic()+seconds
+        last_signal=0
+        while evaluate('app.plugins.plugins["opencloud-sync"].remoteDetection.sse')!='CONNECTED':
+            if time.monotonic()>deadline:
+                raise AssertionError('Stream did not connect: '+json.dumps(evaluate('app.plugins.plugins["opencloud-sync"].remoteDetection')))
+            if time.monotonic()-last_signal>2:
+                assert remote('PUT','native-sse-connection-signal.txt',str(time.time()).encode()).status_code in (201,204)
+                last_signal=time.monotonic()
+            time.sleep(.2)
+    assert evaluate('app.plugins.plugins["opencloud-sync"].settings.remoteDetection.mode')=='polling'
+    record('existing_configuration_keeps_fixed_polling',passed=True)
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,syncDeletions:true,remoteDetection:{...p.settings.remoteDetection,mode:"hybrid",pollingStrategy:"fixed",reconciliationSeconds:30,onFocus:false}});return true;})()')
+    wait_stream_connected(40)
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running && !app.plugins.plugins["opencloud-sync"].triggers.pendingTriggers.length'))
+    time.sleep(.8)
+    evaluate("""(()=>{const p=app.plugins.plugins['opencloud-sync'],c=p.engine.client,original=c.request.bind(c);window.__hybridCalls=[];c.request=async(method,path,...rest)=>{window.__hybridCalls.push({method,path});return original(method,path,...rest);};return true;})()""")
+    time.sleep(5)
+    idle_calls=evaluate('window.__hybridCalls.length')
+    assert idle_calls==0,idle_calls
+    record('native_authenticated_stream_suppresses_idle_polling',passed=True,idleSeconds=5,webdavRequests=idle_calls)
+    for body in [b'Native SSE remote create\n',b'Native SSE remote edit\n']:
+        start=time.monotonic()
+        assert remote('PUT','native-event.md',body).status_code in (201,204)
+        wait_for(lambda: (VAULT/'native-event.md').exists() and (VAULT/'native-event.md').read_bytes()==body,seconds=15)
+        assert evaluate('app.plugins.plugins["opencloud-sync"].remoteDetection.lastEventType') in ['postprocessing-finished','file-touched','item-moved']
+        record('native_remote_sse_create_or_edit',elapsed=time.monotonic()-start,passed=True)
+    assert remote('MKCOL','native-event-folder').status_code==201
+    assert remote('PUT','native-event-folder/inside.md',b'SSE nested note\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'native-event-folder/inside.md').exists(),seconds=15)
+    assert remote('MOVE','native-event-folder',headers={'Destination':REMOTE+'/native-event-moved','Overwrite':'F'}).status_code==201
+    wait_for(lambda: (VAULT/'native-event-moved/inside.md').exists() and not (VAULT/'native-event-folder/inside.md').exists(),seconds=15)
+    assert remote('DELETE','native-event-moved/inside.md').status_code==204
+    wait_for(lambda: not (VAULT/'native-event-moved/inside.md').exists(),seconds=15)
+    record('native_sse_folder_move_and_deletion',passed=True)
+    # Inject only the streaming fetch failure; WebDAV continues to reach the NAS.
+    evaluate("""(()=>{const l=app.plugins.plugins['opencloud-sync'].triggers.listener,original=l.fetcher;window.__blockSse=true;l.fetcher=(...args)=>window.__blockSse?Promise.reject(new TypeError('Controlled SSE outage')):original(...args);l.restart();return true;})()""")
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].remoteDetection.status==="POLLING_FALLBACK"'))
+    assert remote('PUT','fallback-event.txt',b'Found without SSE delivery\n').status_code in (201,204)
+    wait_for(lambda: (VAULT/'fallback-event.txt').exists(),seconds=15)
+    record('native_hybrid_fallback_continues_webdav_during_injected_stream_failure',passed=True)
+    evaluate('window.__blockSse=false')
+    wait_stream_connected(20)
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running && !app.plugins.plugins["opencloud-sync"].triggers.running && !app.plugins.plugins["opencloud-sync"].triggers.pendingTriggers.length'))
+    record('native_sse_automatically_recovers_and_reconciles',passed=True)
+    # Realtime must remain quiet when SSE fails, then recover through its real timer.
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,remoteDetection:{...p.settings.remoteDetection,mode:"realtime"}});return true;})()')
+    wait_stream_connected(40)
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running && !app.plugins.plugins["opencloud-sync"].triggers.running && !app.plugins.plugins["opencloud-sync"].triggers.pendingTriggers.length'))
+    evaluate("""(()=>{const p=app.plugins.plugins['opencloud-sync'],l=p.triggers.listener,c=p.engine.client,original=c.request.bind(c);window.__realtimeCalls=[];c.request=async(method,path,...rest)=>{window.__realtimeCalls.push({method,path});return original(method,path,...rest);};l.fetcher=()=>Promise.reject(new TypeError('Controlled SSE outage'));l.restart();return true;})()""")
+    wait_for(lambda: evaluate('app.plugins.plugins["opencloud-sync"].remoteDetection.sse==="RECONNECTING"'))
+    assert remote('PUT','reconciliation-only.md',b'Deliberately missed event\n').status_code in (201,204)
+    time.sleep(5)
+    assert not (VAULT/'reconciliation-only.md').exists()
+    assert evaluate('window.__realtimeCalls.length')==0
+    wait_for(lambda: (VAULT/'reconciliation-only.md').exists(),seconds=40)
+    record('native_realtime_avoids_frequent_polling_and_real_safety_timer_recovers_missed_event',passed=True,reconciliationSeconds=30)
+    evaluate('(async()=>{const p=app.plugins.plugins["opencloud-sync"];await p.configure({...p.settings,remoteDetection:{...p.settings.remoteDetection,mode:"hybrid"}});return true;})()')
+    wait_stream_connected(40)
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running && !app.plugins.plugins["opencloud-sync"].triggers.running && !app.plugins.plugins["opencloud-sync"].triggers.pendingTriggers.length'))
+    evaluate(r'(async()=>{const p=app.plugins.plugins["opencloud-sync"];p.triggers.suspend();await app.vault.modify(app.vault.getAbstractFileByPath("native-event.md"),"HYBRID LOCAL CONFLICT\n");return true;})()')
+    assert remote('PUT','native-event.md',b'HYBRID REMOTE CONFLICT\n').status_code in (201,204)
+    evaluate('app.plugins.plugins["opencloud-sync"].triggers.resume()')
+    wait_for(lambda: evaluate('!!app.plugins.plugins["opencloud-sync"].engine.state.conflicts["native-event.md"]'))
+    wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running && !app.plugins.plugins["opencloud-sync"].triggers.running && !app.plugins.plugins["opencloud-sync"].triggers.pendingTriggers.length'))
+    assert (VAULT/'native-event.md').read_bytes()==b'HYBRID LOCAL CONFLICT\n'
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].engine.resolve("native-event.md","remote");return true;})()')
+    assert (VAULT/'native-event.md').read_bytes()==b'HYBRID REMOTE CONFLICT\n'
+    record('native_hybrid_keeps_both_conflict_versions_and_existing_resolution',passed=True)
+    evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();return true;})()')
+    wait_for(lambda: evaluate('!!document.querySelector(".ocs-detection")'))
+    record('native_detection_dashboard_visible',passed=True)
+
 if os.environ.get('OCS_AWAKE_FIXTURE'):
     wait_for(lambda: evaluate('!app.plugins.plugins["opencloud-sync"].engine.running'))
     # Observe the real platform result, then use a controlled browser API to
@@ -915,6 +997,7 @@ if os.environ.get('OCS_RESET_LOCAL_FIXTURE'):
     assert not (VAULT/'OpenCloud sync recovery').exists()
     record('offline_reset_survives_plugin_reload_and_corrupt_cache_then_resumes_without_backups_or_nas_writes',passed=True,injected_get_status=403,cache_deliberately_truncated=True)
     evaluate('(async()=>{await app.plugins.plugins["opencloud-sync"].openStatus();app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();return true;})()')
+    evaluate('document.querySelector(".ocs-detection").open=true')
     geometry=screenshot('dashboard-reset-narrow.png',390,'''(()=>{const p=document.querySelector('.opencloud-sync-panel'),b=p.querySelector('[data-reset-local]');return {width:innerWidth,overflow:p.scrollWidth>p.clientWidth,buttonHeight:b.getBoundingClientRect().height,buttonWidth:b.getBoundingClientRect().width};})()''')
     assert geometry['width']==390 and not geometry['overflow'] and geometry['buttonHeight']>=44,geometry
     record('reset_button_narrow_layout',passed=True,**geometry)
@@ -965,12 +1048,19 @@ if os.environ.get('OCS_LAYOUT_FIXTURE'):
     assert geometry['awakeHeight']<100,geometry
     assert all(43<=height<=45 for height in geometry['buttonHeights']),geometry
     assert geometry['awakeDescriptionInsideControl'] and geometry['settingsAccessible'],geometry
+    minimal=evaluate('''(()=>{const panel=document.querySelector('.opencloud-sync-panel'),details=panel.querySelector('.ocs-detection');return {detailsCollapsed:!details.open,recoveryHidden:!panel.querySelector('.ocs-recovery').getClientRects().length,policiesHidden:!panel.querySelector('.ocs-policy').getClientRects().length,activityHidden:![...panel.querySelectorAll('.ocs-activity')].some(el=>el.getClientRects().length),idleProgressHidden:!panel.querySelector('.ocs-sync-card progress'),technicalCountersHidden:details.textContent.includes('Requests / received'),taglineRemoved:!panel.textContent.includes('Your notes, on your own cloud.')};})()''')
+    assert all(minimal.values()),minimal
+    wait_for(lambda: evaluate('document.querySelector(".ocs-last-sync").textContent==="Last synced "+new Date(app.plugins.plugins["opencloud-sync"].progress.lastSuccess).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})'))
+    record('last_sync_includes_localized_date_and_time',passed=True)
+    evaluate('''(async()=>{const view=app.workspace.getLeavesOfType('opencloud-sync-status')[0].view;view.contentEl.querySelector('.ocs-detection').open=true;await new Promise(resolve=>setTimeout(resolve,100));view.render();if(!view.contentEl.querySelector('.ocs-detection').open)throw Error('Details collapsed during a status update');view.contentEl.querySelector('.ocs-detection').open=false;await new Promise(resolve=>setTimeout(resolve,100));return true;})()''')
+    record('minimal_dashboard_hides_diagnostics_and_preserves_expanded_details',passed=True,**minimal)
     screenshot('dashboard-mobile-css-preview.png',390)
     record('mobile_css_layout_preview_has_compact_controls_and_no_horizontal_overflow',passed=True,**geometry)
     evaluate('document.body.removeClass("is-mobile")')
 evaluate('(async()=>{app.workspace.leftSplit.expand();return true;})()')
 screenshot('dashboard-desktop.png',1200)
 record('dashboard_layout',desktop_width=1200,narrow_desktop_width=390)
+record('read_only_probe_transient_errors',count=read_observation_errors)
 
 info=requests.get('http://127.0.0.1:19223/json/version').json()
 sock=websocket.create_connection(info['webSocketDebuggerUrl'],suppress_origin=True,timeout=5)

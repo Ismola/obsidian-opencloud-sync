@@ -6,6 +6,7 @@ export const VIEW_TYPE='opencloud-sync-status';
 export class SyncStatusView extends ItemView {
   private awake:ScreenAwake|undefined;
   private visibleConflicts=50;
+  private detectionExpanded=false;
   constructor(leaf:WorkspaceLeaf,private plugin:OpenCloudSync){super(leaf);}
   getViewType():string{return VIEW_TYPE;}
   getDisplayText():string{return 'OpenCloud sync';}
@@ -60,8 +61,10 @@ export class SyncStatusView extends ItemView {
   render():void {
     const root=this.contentEl;root.empty();root.addClass('opencloud-sync-panel');
     const p=this.plugin.progress;
+    const detection=this.plugin.remoteDetection;
+    const time=(stamp:number)=>stamp?new Date(stamp).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}):'—';
     const header=root.createDiv({cls:'ocs-header'});const logo=header.createDiv({cls:'ocs-logo'});setIcon(logo,'cloud-upload');
-    const title=header.createDiv();title.createEl('h2',{text:'OpenCloud Sync'});title.createEl('p',{text:'Your notes, on your own cloud.',cls:'ocs-muted'});
+    header.createEl('h2',{text:'OpenCloud Sync'});
     const actions=root.createDiv({cls:'ocs-actions'});
     const action=(label:string,icon:string,cls='')=>{const button=actions.createEl('button',{cls});setIcon(button.createSpan({cls:'ocs-button-icon'}),icon);button.createSpan({text:label});return button;};
     const sync=action(p.phase==='retrying'?'Retry now':'Sync now','refresh-cw','mod-cta');sync.disabled=!this.plugin.settings.enabled||!!this.plugin.engine?.running;sync.onclick=()=>void this.plugin.syncNow();
@@ -75,39 +78,58 @@ export class SyncStatusView extends ItemView {
     if(recovering)summary.createEl('p',{text:'NAS versions replace local files. Recovery resumes automatically after interruptions.',cls:'ocs-muted'});
     if(p.current)summary.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)summary.createEl('p',{text:p.error,cls:'ocs-error'});
+    if(detection.mode==='realtime'&&['ERROR','UNSUPPORTED','RECONNECTING','OFFLINE'].includes(detection.sse))summary.createEl('p',{text:'Live updates unavailable. Safety checks remain active; see Details.',cls:'ocs-muted'});
     if(p.phase==='retrying') {
       summary.createEl('p',{text:`${this.plugin.engine?.pending??0} files pending${this.plugin.engine?.pendingFolders?` · ${this.plugin.engine.pendingFolders} folders to check`:''}. Retrying automatically.`,cls:'ocs-muted'});
-      for(const item of this.plugin.engine?.pendingDetails??[]) {
-        const row=summary.createDiv({cls:'ocs-retry-file'});row.createEl('strong',{text:item.path});
-        row.createSpan({text:item.reason,cls:'ocs-muted'});
-        if(item.attempts)row.createSpan({text:`${item.attempts} failed attempts · Other files continue syncing`,cls:'ocs-muted'});
-      }
     }
-    const progress=summary.createEl('progress',{cls:'ocs-progress'});progress.max=Math.max(1,p.total);progress.value=p.phase==='idle'?progress.max:p.done;
+    const busy=!['idle','paused','error'].includes(p.phase);
+    const progress=busy?summary.createEl('progress',{cls:'ocs-progress'}):undefined;
+    if(progress){progress.max=Math.max(1,p.total);progress.value=p.done;}
     if(!p.scanComplete) {
-      if(p.phase!=='paused'&&p.phase!=='error')progress.removeAttribute('value');
+      progress?.removeAttribute('value');
       summary.createEl('p',{text:`${p.foldersScanned} folders checked · ${p.foldersPending} waiting · ${p.discovered} matching files found`,cls:'ocs-muted'});
       if(p.scanCurrent)summary.createEl('p',{text:'Scanning: '+p.scanCurrent,cls:'ocs-current'});
-      summary.createEl('p',{text:recovering?'Checking the complete NAS tree before replacing local files. Pause saves progress.':'Files transfer during discovery. Pause saves progress.',cls:'ocs-muted'});
     }
-    summary.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files…',cls:'ocs-muted ocs-transfer-count'});
+    if(busy)summary.createEl('p',{text:p.total?`${p.done} / ${p.total} files processed`:p.scanComplete?'No files waiting to transfer':'Looking for matching files…',cls:'ocs-muted ocs-transfer-count'});
     const metrics=root.createDiv({cls:'ocs-metrics'});
-    for(const [value,label]of [[p.uploads,'Uploaded'],[p.downloads,'Downloaded'],[p.moves,'Moved locally'],[p.requests,'Requests'],[(p.bytes/1024).toFixed(1)+' KB','Received']] as const) {
-      const card=metrics.createDiv({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});
+    for(const [value,label]of [[p.uploads,'uploaded'],[p.downloads,'downloaded'],[p.moves,'moved']] as const) {
+      if(!value)continue;
+      const card=metrics.createSpan({cls:'ocs-metric'});card.createEl('strong',{text:String(value)});card.createSpan({text:label});
     }
-    root.createEl('p',{text:p.lastSuccess?'Last check: '+new Date(p.lastSuccess).toLocaleTimeString()+' · '+(p.elapsedMs/1000).toFixed(2)+' s':'Waiting for the first successful sync.',cls:'ocs-muted'});
+    if(!metrics.childElementCount)metrics.remove();
+    root.createEl('p',{text:p.lastSuccess?'Last synced '+time(p.lastSuccess):'Waiting for the first successful sync.',cls:'ocs-muted ocs-last-sync'});
+    const remote=root.createEl('details',{cls:'ocs-detection'});remote.open=this.detectionExpanded;remote.ontoggle=()=>{this.detectionExpanded=remote.open;};
+    remote.createEl('summary',{text:'Details'});
+    const fields=remote.createEl('dl');
+    for(const [name,value]of [
+      ['Remote detection',detection.status.replace(/_/g,' ').toLowerCase()],['Mode',detection.mode],['Active mechanism',detection.mechanism],['Event connection',detection.sse.toLowerCase()],
+      ['Last remote event',detection.lastEventAt?`${detection.lastEventType} · ${time(detection.lastEventAt)}`:'—'],
+      ['Last sync trigger',detection.lastTrigger||'—'],['Last successful check',time(p.lastSuccess)],
+      ['Last reconciliation',time(detection.lastReconciliationAt)],['Next remote check',time(detection.nextCheckAt)],
+      ['Event reconnections',String(detection.reconnections)],['Events received / ignored / deduplicated',`${detection.acceptedEvents} / ${detection.ignoredEvents} / ${detection.duplicateEvents}`],
+      ['Requests / received',`${p.requests} / ${(p.bytes/1024).toFixed(1)} KB`],['Last check duration',`${(p.elapsedMs/1000).toFixed(2)} s`]
+    ]){fields.createEl('dt',{text:name});fields.createEl('dd',{text:value});}
+    if(p.phase==='retrying')for(const item of this.plugin.engine?.pendingDetails??[]) {
+      const row=remote.createDiv({cls:'ocs-retry-file'});row.createEl('strong',{text:item.path});
+      row.createSpan({text:item.reason,cls:'ocs-muted'});
+      if(item.attempts)row.createSpan({text:`${item.attempts} failed attempts · Other files continue syncing`,cls:'ocs-muted'});
+    }
+    if(detection.suspended)remote.createEl('p',{text:'Detection is suspended while Obsidian is in the background.',cls:'ocs-muted'});
+    if(detection.fallbackReason)remote.createEl('p',{text:detection.fallbackReason,cls:'ocs-error'});
+    if(this.plugin.settings.remoteDetection.mode==='realtime'&&detection.sse!=='CONNECTED')remote.createEl('p',{text:'No frequent fallback polling. Safety reconciliations and local/manual sync remain active.',cls:'ocs-muted'});
+    if(this.plugin.settings.remoteDetection.mode!=='polling'&&this.plugin.settings.enabled&&detection.sse!=='CONNECTED')remote.createEl('button',{text:'Retry event connection'}).onclick=()=>this.plugin.retryEventConnection();
     const awake=root.createDiv({cls:'ocs-awake'});
     const wakeSetting=new Setting(awake).setName('Keep screen awake').addToggle(c=>{c.toggleEl.setAttribute('aria-label','Keep screen awake in this tab');c.setValue(this.plugin.settings.keepScreenAwake).onChange(enabled=>void this.plugin.setKeepScreenAwake(enabled).catch(()=>new Notice('Could not save the screen awake setting.')));});
     wakeSetting.descEl.createSpan({cls:'ocs-awake-status'});
     const retry=wakeSetting.descEl.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
-    const recovery=root.createDiv({cls:'ocs-recovery'});
+    const recovery=remote.createDiv({cls:'ocs-recovery'});
     const recoveryText=recovery.createDiv();recoveryText.createEl('strong',{text:'Recover a stuck sync'});
     recoveryText.createEl('p',{text:'Replace local files from the NAS. Local-only notes are deleted permanently. No backup.',cls:'ocs-muted'});
     if(this.plugin.engine?.state.lastRecovery&&!recovering)recoveryText.createEl('p',{text:'Last reset: '+new Date(this.plugin.engine.state.lastRecovery.completedAt).toLocaleString(),cls:'ocs-muted'});
     const reset=recovery.createEl('button',{text:'Reset local from NAS',attr:{'data-reset-local':'true'}});reset.disabled=this.plugin.resetting;
     reset.onclick=()=>new RecoveryModal(this.app,this.plugin).open();
-    root.createEl('h3',{text:'File directions'});
-    const rules=root.createDiv({cls:'ocs-policy'});
+    remote.createEl('h3',{text:'File directions'});
+    const rules=remote.createDiv({cls:'ocs-policy'});
     const directions={both:'↔ Both ways',upload:'↑ Upload only',download:'↓ Download only',ignore:'Excluded'};
     for(const rule of this.plugin.settings.rules) {
       const row=rules.createDiv({cls:'ocs-policy-row'});row.createSpan({text:rule.name||rule.pattern});row.createSpan({text:directions[rule.mode]+(rule.embeddedOnly?' · embedded':'')+(rule.referencedOnly?' · referenced only':'')+(rule.maxDownloadMB?` · ≤ ${rule.maxDownloadMB} MB`: '')});
@@ -146,10 +168,12 @@ export class SyncStatusView extends ItemView {
       }
       if(conflicts.length>this.visibleConflicts)root.createEl('button',{text:'Show more conflicts'}).onclick=()=>{this.visibleConflicts+=50;this.render();};
     }
-    root.createEl('h3',{text:'Recent activity'});
-    if(!this.plugin.history.length)root.createEl('p',{text:'Transfers will appear here.',cls:'ocs-muted'});
+    remote.createEl('h3',{text:'Recent activity'});
+    if(!this.plugin.history.length)remote.createEl('p',{text:'Transfers will appear here.',cls:'ocs-muted'});
     for(const event of this.plugin.history.slice(0,12)) {
-      const row=root.createDiv({cls:'ocs-activity'});row.createSpan({text:event.phase==='uploading'?'↑':event.phase==='moving'?'↪':'↓'});row.createSpan({text:event.path});row.createSpan({text:new Date(event.at).toLocaleTimeString(),cls:'ocs-muted'});
+      const row=remote.createDiv({cls:'ocs-activity'});row.createSpan({text:event.phase==='uploading'?'↑':event.phase==='moving'?'↪':'↓'});row.createSpan({text:event.path});row.createSpan({text:new Date(event.at).toLocaleTimeString(),cls:'ocs-muted'});
     }
+    // Keep diagnostics last, after screen controls and any conflicts needing a decision.
+    root.append(remote);
   }
 }

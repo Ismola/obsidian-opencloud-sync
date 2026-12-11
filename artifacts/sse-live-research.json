@@ -1,0 +1,12 @@
+{
+  "platform": "Python requests, real NAS HTTPS, isolated fixture removed",
+  "endpointPath": "/ocs/v2.php/apps/notifications/api/v1/notifications/sse",
+  "authentication": "existing Basic app credential",
+  "responses": [
+    {
+      "exceptionClass": "ReadTimeout"
+    }
+  ],
+  "events": [],
+  "cleanup": true
+}

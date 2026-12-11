@@ -2,6 +2,41 @@ purpose:
   stands_in_for: OpenCloud WebDAV and per-client connection conditions, using the repository's existing indexed model behind loopback HTTP.
   unblocks: Reproducible sync-engine races, ambiguous commits, slow links and offline recovery without changing production notes.
 assumptions:
+  - id: built-in-sse-basic-stream
+    status: supported
+    claim: OpenCloud 9.3.0 exposes the built-in notification SSE path and accepts the existing app credential in native Linux Obsidian streaming fetch.
+    reason: Official SSE/clientlog/proxy source inspection plus observed HTTP 200 event-stream and validated JSON field types; WebDAV retains requestUrl while SSE uses browser fetch with an Authorization header.
+    verification: Native isolated fixture observed folder-created and performed create/edit/move/delete synchronization. Saved finite Postman checks rejected missing/invalid credentials with two requests and four passing assertions.
+    source: docs/SSE.md; artifacts/sse-native-research.json; artifacts/obsidian-hybrid.json; artifacts/postman-sse-auth.txt
+    updated_at: '2026-12-11'
+  - id: sse-replay-and-source-scope
+    status: contradicted
+    claim: SSE IDs provide durable replay and every foreign-space move can safely be ignored.
+    reason: Inspected OpenCloud handlers disable AutoReplay; move payloads identify the destination without a guaranteed source parent. Reconnects and ambiguous moves require ETag reconciliation.
+    verification: Source snapshots v1.0.0, v4.0.11, v7.2.7, v9.3.0 and main; parser/filter and scoped cross-space move integration tests.
+    source: artifacts/opencloud-sse-source-compatibility.json; src/sync/events.ts; tests/hybrid.test.ts
+    updated_at: '2026-12-11'
+  - id: hybrid-event-retention-and-fallback
+    status: supported
+    claim: The coordinator retains activations received during a check, serializes follow-up work and restores polling/SSE without changing transfer/conflict semantics.
+    reason: Pending trigger snapshots, bounded shared completion promises, independent safety timers, debounced offline checkpoints and conditional fallback reuse the existing engine and ETag cache.
+    verification: 266 automated tests; 50,000 notes with three HTTP clients; regression workloads including eight link profiles; native browser-offline edits/reload/reconnect and conflict preservation.
+    source: src/sync/triggers.ts; tests/triggers.test.ts; tests/hybrid.test.ts; artifacts/stress-hybrid-50000.json; artifacts/obsidian-hybrid.json
+    updated_at: '2026-12-11'
+  - id: immediate-idle-stream-headers
+    status: unknown
+    claim: Every quiet authenticated connection immediately exposes response headers through the configured HTTPS path.
+    reason: An initial Python probe timed out; native streams succeeded with isolated fixture activity, and some idle opens exceeded the header deadline. No definitive proxy/server buffering cause was established.
+    verification: Successful native stream/ETag checks coexist with the retained failed probe. Test-only synthetic signal writes stimulate delivery; runtime never writes heartbeat files or changes server keepalive configuration.
+    source: artifacts/sse-live-research.json; artifacts/sse-native-research.json; docs/SSE.md
+    updated_at: '2026-12-11'
+  - id: hybrid-quiet-day-model
+    status: supported
+    claim: The actual coordinator performs 288 checks during a virtual quiet day with connected SSE and five-minute safety checks, excluding startup, versus 43,200 at fixed two-second polling.
+    reason: Deterministic clock execution counts real coordinator callbacks. Actual loopback idle samples and native five-second samples also perform zero WebDAV requests while connected.
+    verification: Modeled 99.33 percent reduction excludes events, reconnects, focus, transfers and retries; it is not a 24-hour device benchmark.
+    source: scripts/stress-hybrid.ts; artifacts/stress-hybrid-50000.json; docs/PERFORMANCE.md
+    updated_at: '2026-12-11'
   - id: selective-reference-transfer
     status: supported
     claim: Referenced attachment selection respects ordered policies and byte limits without resetting note synchronization.
@@ -87,6 +122,12 @@ assumptions:
     source: scripts/network-fixture.ts; artifacts/obsidian-network.json; docs/TESTING.md
     updated_at: '2026-12-10'
 fingerprints:
+  - id: hybrid-0118
+    date: '2026-12-11'
+    commit: Version 0.1.18 based on e0af6fcb726e7a1f0b5ab43e9228e812fa36160f; publication authorized after local validation. Evidence and implementation are committed together.
+    cli: Node 24.23.0 and Postman CLI 1.74.0. Existing indexed loopback HTTP fixture extended with a real SSE peer; not a deployed Postman mock or simulation.
+    discovery: Official OpenCloud/Obsidian source and native NAS evidence used. CLI status was unsupported; unauthenticated Orbit discovery returned unrelated APIs, rejected without integration. No authenticated organization-wide owner/consumer graph search was available.
+    limitations: Linux Obsidian and OpenCloud 9.3.0 exercised. Other source snapshots are not runtime promises; Android/iOS/Windows/macOS hardware, all CORS/proxy combinations and permanent mobile background execution remain unverified.
   - id: referenced-attachments-0116
     date: '2026-12-11'
     commit: Based on 65f1efbb; shipping 0.1.16 changes and evidence are committed together.

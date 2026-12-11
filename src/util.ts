@@ -1,6 +1,9 @@
 export const sleep = (ms: number): Promise<void> => new Promise(resolve=>setTimeout(resolve,ms));
 export class SyncStoppedError extends Error { constructor(){super('Synchronization paused.');} }
 export function arrayBuffer(bytes: Uint8Array): ArrayBuffer { return bytes.slice().buffer as ArrayBuffer; }
+export function basicAuthorization(username:string,password:string):string {
+  return 'Basic '+btoa(Array.from(new TextEncoder().encode(username+':'+password),byte=>String.fromCharCode(byte)).join(''));
+}
 export async function hash(bytes: Uint8Array): Promise<string> {
   const digest=await crypto.subtle.digest('SHA-256',arrayBuffer(bytes));
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');

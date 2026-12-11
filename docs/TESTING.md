@@ -6,6 +6,86 @@ to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory r
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
 
+## Hybrid detection in 0.1.18 (11 December 2026)
+
+All **266 automated tests passed**, including SSE framing/UTF-8 fragmentation,
+HTTP streaming, authentication/endpoint failures, redirect rejection, safe scope
+and duplicate handling, simultaneous local/remote triggers, bounded event storms,
+retry timers, adaptive polling, configuration migration and connection cleanup.
+The existing engine/conflict/recovery/attachment tests remain in the same suite.
+TypeScript checking, build and the browser-only bundle check passed. This project
+has no separate ESLint command; Postman collection lint and `git diff --check`
+are separate structural checks, not an ESLint run.
+
+| Evidence | Workload and result |
+| --- | --- |
+| [50,000-note hybrid](../artifacts/stress-hybrid-50000.json) | Three independent engines, complex Unicode folders, actual loopback WebDAV/SSE; remote bursts, self echoes, blocked download, creates/moves/deletes, offline checkpoint/restart, automatic fallback/recovery, missing-event reconciliation. Passed. |
+| [Native Obsidian](../artifacts/obsidian-hybrid.json) | Linux Obsidian 1.15.1 and the real NAS: legacy migration, authenticated event stream, SSE create/edit/move/delete, fallback/recovery, realtime safety reconciliation, preserved conflicts, browser-offline edits across plugin reload and automatic reconnect. Passed; exact bundle SHA recorded. |
+| [Scale regression](../artifacts/hybrid-regression-scale.json) | 5,000 notes, three clients. Passed. |
+| [Moves regression](../artifacts/hybrid-regression-moves.json) | 4,000 notes, three clients. Passed. |
+| [Mixed-network regression](../artifacts/hybrid-regression-network.json) | 4,000 notes, eight clients; distinct delays/bandwidth, disconnections, ambiguous commits, truncation and overload. Passed. |
+| [Cold import regression](../artifacts/hybrid-regression-downloads.json) | 4,000 notes, three clients, interrupted import and representation-changing proxy. Passed. |
+| [Attachments regression](../artifacts/hybrid-regression-attachments.json) | 2,000 notes, 403 variable-size attachments plus 6,000 unreferenced images; three clients. Passed. |
+| [Saved SSE authentication checks](../artifacts/postman-sse-auth.txt) | Real endpoint: missing/invalid credentials rejected. Two finite requests, four assertions passed; collection lint passed. |
+| [Source compatibility](../artifacts/opencloud-sse-source-compatibility.json) | Source snapshots v1.0.0/v4.0.11/v7.2.7/v9.3.0/main; runtime evidence only for installed 9.3.0. |
+
+The new HTTP peer extends the repository's existing indexed fixture. It is a
+local controlled stand-in, not a deployed Postman simulation. Postman checks
+intentionally do not consume an infinite authenticated stream. Positive browser
+stream authentication and observed payload field types are recorded separately
+in [native source research](../artifacts/sse-native-research.json). Its earlier
+bundle hash identifies that research probe, not the final integration bundle.
+
+A repeated native run [aborted during a read-only observation](../artifacts/sse-native-transient-observation.json)
+when the HTTPS connection closed without a response, after its offline checkpoint
+checks had passed. It is not counted as a complete pass. Observation predicates
+now count transient read failures within their existing deadline; writes are
+never retried by that helper. The final report records this counter.
+
+The initial Python stream probe [timed out](../artifacts/sse-live-research.json).
+Native browser streaming subsequently succeeded. Idle native connections also
+sometimes needed a fixture change before headers/events arrived: the exact
+intermediary cause was not established. The native harness repeatedly writes
+only its isolated synthetic signal note while establishing a stream; the plugin
+never writes heartbeat files. Native fallback uses an explicitly injected fetch
+failure; network/HTTP fixture failures are intentional and are not reported as
+NAS outages. Realtime missing-event recovery waits for the actual 30-second
+safety timer. All live mutations remain inside a hidden unique test folder,
+removed after completion; original NAS files are not changed.
+
+The minimal dashboard is checked at 390 px with compact 44 px actions, a screen
+control under 100 px and no horizontal overflow. Diagnostics are collapsed by
+default and remain expanded across status updates when opened. Last sync and
+diagnostic timestamps include a localized date and time. This desktop mobile-CSS preview
+is not Android/iOS hardware validation. Browser offline emulation does exercise
+real Obsidian vault events and persisted small pending queues, but not physical
+radio failure or OS background scheduling. Windows/macOS/mobile devices and all
+Cloudflare/CORS combinations remain manual validation work; hybrid fallback is
+covered automatically. See [SSE diagnosis](SSE.md).
+
+Reproduce from the repository root (Node 22+):
+
+```sh
+npm run check
+npm test
+npm run build
+node scripts/check-bundle.mjs
+HYBRID_NOTES=50000 HYBRID_REPORT=artifacts/stress-hybrid-50000.json npm run test:hybrid
+```
+
+Live runs additionally require ignored `.env`, local Postman/native Obsidian and
+the existing dedicated test prefix. They create and remove only isolated fixtures:
+
+```sh
+npm run test:api:sse
+DISPLAY=:0 OCS_HYBRID_FIXTURE=1 OCS_OFFLINE_FIXTURE=1 OCS_LAYOUT_FIXTURE=1 \
+  /home/ismola/Dev/opencloud-sync-lab/.venv/bin/python scripts/obsidian-live.py
+```
+
+Initial hybrid research ran against an unreleased 0.1.17-based bundle; the final
+native integration report records version 0.1.18 and its exact bundle SHA.
+Historical release measurements below belong to their stated revisions.
+
 ## Two default rules in 0.1.17
 
 The defaults contain exactly two rules: MD/TXT/Canvas/Bases both ways, followed
