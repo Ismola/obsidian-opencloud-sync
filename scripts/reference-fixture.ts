@@ -15,6 +15,10 @@ export class ReferenceVault extends IndexedMemoryVault {
     this.records.set(source,next);this.flat=undefined;this.referenceVersion++;
   }
   override set(path:string,body:string|Uint8Array,embedded=false):void {super.set(path,body,embedded);if(this.declarations.has(path))this.refresh(path);}
+  override async resetContent(stopped:()=>boolean,progress:(path:string)=>void,keep?:ReadonlySet<string>):Promise<void>{
+    await super.resetContent(stopped,progress,keep);
+    if(!keep){this.records.clear();this.resolved.clear();this.flat=undefined;this.referenceVersion++;}
+  }
   referenceLinks():readonly FileReference[]{this.referenceReads++;return this.flat??=[...this.records.values()].flat();}
   referenced(path:string):boolean{return (this.resolved.get(path)??0)>0||this.embedded(path);}
   override async trash(path:string):Promise<void>{await super.trash(path);this.declare(path,[]);this.refresh(path);}

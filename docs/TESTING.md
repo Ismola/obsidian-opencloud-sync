@@ -6,6 +6,50 @@ to new subfolders of a dedicated development-test prefix. The 0.1.13 inventory r
 stay in an ignored private file; all benchmark paths and contents are synthetic.
 No original note was modified or moved.
 
+## Folder cleanup and full reset in 0.1.19 (22 December 2026)
+
+**278 automated tests pass**, including direct tests of the shipping Obsidian
+adapter with independent physical contents and visible index objects. They cover
+stale children, unindexed folders, delayed trash completion, nested/custom
+configuration protection, hidden files, cancellation, persisted folder retries,
+upgrade repair and full-reset interruption. Legacy already-started selective
+recoveries continue safely; new reset confirmations explicitly select a full
+content wipe preserving only active Obsidian configuration.
+
+The [50,000-note reset workload](../artifacts/stress-folder-reset-0.1.19.json)
+passes with two clients, 5,000 orphan folders per client, an import interrupted at
+100 downloads, offline arrivals and nested NAS moves. It exercises 8,756 injected
+folder-index retries and resumes pending cleanup after restart. Final bytes and
+absence of old folders are asserted; both warm checks remain one request, zero
+local reads and zero state writes. Initial fixture priming bypasses HTTP; the
+actual reset downloads and moves use loopback HTTP. This is not iPhone hardware.
+
+The [native folder/reset fixture](../artifacts/obsidian-folder-reset-0.1.19.json)
+uses Linux Obsidian and an isolated NAS folder. The final targeted run skips
+the legacy transfer smoke phase and checks real nested moves, injected stale
+local children, repair of previously forgotten
+managed folders, hidden/local-only/excluded content removal, preserved
+configuration, a hung old sync, an injected GET 403, offline reload with a corrupt
+large cache and full-reset intent retained by the small marker. Recovery calls
+are checked for metadata/download methods only. Ordinary uploads resume afterward.
+An initial attempt aborted before these scenarios because a real NAS staging
+MOVE returned HTTP 425; that incomplete attempt is not counted as a pass.
+
+```sh
+npm run check
+npm test
+RESET_NOTES=50000 npm run test:reset
+DISPLAY=:0 OCS_AWAKE_ONLY=1 OCS_FOLDER_FIXTURE=1 OCS_RESET_LOCAL_FIXTURE=1 \
+  /home/ismola/Dev/opencloud-sync-lab/.venv/bin/python scripts/obsidian-live.py
+```
+
+All live mutations remain inside the harness's hidden unique NAS fixture; the
+harness deletes it at exit. No existing user vault is reset by these tests.
+The harness focuses its own window and accepts the author-trust prompt only for
+its newly generated test vault, preventing another dialog from hiding reset
+confirmation. Physical iPhone behavior is not claimed: the reported index lag is reproduced by
+controlled injection against the real desktop adapter and model workloads.
+
 ## Hybrid detection in 0.1.18 (11 December 2026)
 
 All **266 automated tests passed**, including SSE framing/UTF-8 fragmentation,

@@ -6,6 +6,7 @@ export const encode=(s:string):Uint8Array=>new TextEncoder().encode(s);
 export const decode=(s:Uint8Array):string=>new TextDecoder().decode(s);
 export const settings=():Settings=>({...structuredClone(DEFAULTS),enabled:true,url:'https://test.example.com',spaceId:'storage$space',username:'test-user',remotePath:'/Test',secretName:'fake-test-secret'});
 export class MemoryVault implements LocalVault {
+  excludedPrefixes?:string[];
   files=new Map<string,{data:Uint8Array;mtime:number;embedded:boolean}>();reads=0;writes=0;clock=1;
   dirs=new Set<string>();moves=0;
   set(path:string,body:string|Uint8Array,embedded=false):void {let parent=path;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));this.dirs.add(parent);}this.files.set(path,{data:typeof body==='string'?encode(body):body.slice(),mtime:++this.clock,embedded});}
@@ -21,9 +22,17 @@ export class MemoryVault implements LocalVault {
   async trash(path:string):Promise<void>{this.files.delete(path);}
   async remove(path:string,expected:Uint8Array):Promise<void>{if(!bytesEqual(await this.read(path),expected))throw new Error('Local file changed');this.files.delete(path);}
   async move(from:string,to:string,expected:Uint8Array):Promise<void>{if(this.files.has(to)||!bytesEqual(await this.read(from),expected))throw Error('Local move changed');const file=this.files.get(from)!;this.set(to,file.data,file.embedded);this.files.delete(from);this.moves++;}
-  async removeEmptyFolder(path:string):Promise<boolean>{
+  async removeEmptyFolder(path:string):Promise<boolean|'retry'>{
     if(this.files.has(path)||[...this.files.keys(),...this.dirs].some(p=>p.startsWith(path+'/')))return false;
     this.dirs.delete(path);return true;
+  }
+  async resetContent(stopped:()=>boolean,progress:(path:string)=>void,keep?:ReadonlySet<string>):Promise<void>{
+    const config=this.excludedPrefixes?.[0]??'.obsidian';
+    for(const path of [...this.files.keys()])if(path!==config&&!path.startsWith(config+'/')&&!keep?.has(path)){
+      if(stopped())throw new Error('Stopped');this.files.delete(path);progress(path);
+    }
+    const keptFolders=new Set<string>();for(let path of keep??[])while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));if(keptFolders.has(path))break;keptFolders.add(path);}
+    for(const path of [...this.dirs])if(path!==config&&!path.startsWith(config+'/')&&!config.startsWith(path+'/')&&!keptFolders.has(path))this.dirs.delete(path);
   }
   async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void>{
     for(const path of [...this.files.keys()]) {

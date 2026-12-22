@@ -52,7 +52,7 @@ export class IndexedDav extends MemoryDav {
 /** Model folder checks without a whole-vault scan for each empty directory. */
 export class IndexedMemoryVault extends MemoryVault {
   private sorted:string[]=[];private stamp=-1;private count=-1;
-  async removeEmptyFolder(path:string):Promise<boolean> {
+  async removeEmptyFolder(path:string):Promise<boolean|'retry'> {
     if(this.files.has(path))return false;
     if(this.stamp!==this.clock||this.count!==this.files.size){this.sorted=[...this.files.keys()].sort();this.stamp=this.clock;this.count=this.files.size;}
     const prefix=path+'/';let low=0,high=this.sorted.length;

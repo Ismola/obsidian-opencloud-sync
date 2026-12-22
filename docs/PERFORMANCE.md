@@ -1,5 +1,24 @@
 # Large vaults, concurrent clients and recovery
 
+## Folder cleanup and fresh reset in 0.1.19
+
+The [50,000-note/two-client workload](../artifacts/stress-folder-reset-0.1.19.json)
+reaches the rebuilt state in 97.4 seconds, including fixture priming and an
+interrupted download/restart.
+The complete workload takes 103.7 seconds and peaks at 1,626 MiB aggregate Node
+RSS, including server, both vaults and saved state. It removes 5,000 orphan folders
+per client and injects 8,756 delayed-index retries across six complex moved roots.
+Final unchanged checks use one request, zero local reads and zero state writes.
+These are loopback/in-memory measurements, not iPhone or NAS capacity results.
+
+Normal cleanup retains retryable paths when physical emptiness disagrees with
+the visible index. Previously managed orphans are repaired once per cache version;
+this adds no vault walk or requests to subsequent unchanged checks. Permanent
+full-content deletion is exclusive to explicit reset, after complete remote
+discovery. Full reset traverses local physical contents during clearing and
+completion; a set of retained ancestors avoids scanning every kept file per
+folder. Completed downloads survive ordinary recovery restarts.
+
 ## Hybrid detection in 0.1.18
 
 The [50,000-note run](../artifacts/stress-hybrid-50000.json) passed with three

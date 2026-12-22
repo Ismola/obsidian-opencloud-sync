@@ -172,3 +172,40 @@ test('a failed initial recovery checkpoint disables the engine before any NAS or
   assert.equal(f.remote.calls.length,0);assert.equal(f.local.text('only.md'),'keep until checkpoint commits');
   assert.equal(f.local.files.has('note.md'),false);
 });
+
+test('fresh reset empties all local content including excluded/hidden files and unknown empty folders, preserving configuration only',async()=>{
+  const f=fixture();f.config.rules.unshift({name:'Private',kind:'regex',pattern:'^Private/',mode:'ignore'});
+  f.local.set('same.md','NAS');f.remote.set('same.md','NAS');f.local.set('Private/secret.txt','discard');
+  f.local.set('upload.png','discard',true);f.local.set('.hidden/data','discard');f.local.set('.obsidian/settings.json','keep');
+  f.local.dirs.add('unknown-empty');f.local.dirs.add('unknown-empty/deep');
+  const e=f.make();await e.sync();f.remote.reset();
+  const download=e.client.download.bind(e.client);let checked=false;
+  e.client.download=async(...args)=>{if(args[0]==='same.md'){assert.equal(f.local.files.has('same.md'),false);assert.equal(f.local.dirs.has('unknown-empty'),false);checked=true;}return download(...args);};
+  await e.beginRecovery(true);await e.sync();
+  assert.equal(e.progress.phase,'idle',e.progress.error);assert.ok(checked);assert.deepEqual([...f.local.files.keys()].sort(),['.obsidian/settings.json','same.md']);
+  assert.equal(f.local.text('.obsidian/settings.json'),'keep');assert.equal(f.local.text('same.md'),'NAS');assert.equal(e.state.recovery,undefined);readOnly(f.remote);
+});
+
+test('fresh reset does not clear anything until remote discovery completes',async()=>{
+  const f=fixture();f.local.set('private.bin','keep until discovery');f.remote.set('nested/note.md','NAS');f.remote.failPath='nested';
+  await f.engine.beginRecovery(true);await f.engine.sync();assert.equal(f.local.text('private.bin'),'keep until discovery');assert.equal(f.engine.state.recovery?.stage,'discovering');
+  f.remote.failPath=null;await f.engine.sync();assert.equal(f.local.files.has('private.bin'),false);assert.equal(f.local.text('nested/note.md'),'NAS');readOnly(f.remote);
+});
+
+test('fresh reset resumes interrupted clearing with its configuration intact',async()=>{
+  const f=fixture();f.local.set('a.md','discard');f.local.set('b.md','discard');f.local.set('.obsidian/config','keep');f.remote.set('remote.md','NAS');
+  const clear=f.local.resetContent.bind(f.local);let interrupted=false;
+  f.local.resetContent=async(stopped,progress,keep)=>{if(!interrupted){interrupted=true;f.local.files.delete('a.md');f.engine.stop();}await clear(stopped,progress,keep);};
+  await f.engine.beginRecovery(true);await f.engine.sync();assert.equal(f.saved?.recovery?.stage,'clearing');assert.ok(f.saved?.recovery?.fresh);
+  f.local.resetContent=clear;const next=f.make(f.saved);await next.sync();
+  assert.equal(next.progress.phase,'idle',next.progress.error);assert.equal(f.local.files.has('b.md'),false);assert.equal(f.local.text('.obsidian/config'),'keep');assert.equal(f.local.text('remote.md'),'NAS');readOnly(f.remote);
+});
+
+test('fresh recovery prunes files created offline without downloading completed files again',async()=>{
+  const f=fixture();f.remote.set('done.md','done');f.remote.set('blocked.md','blocked');f.remote.failPath='blocked.md';
+  await f.engine.beginRecovery(true);await f.engine.sync();assert.equal(f.local.text('done.md'),'done');assert.ok(f.saved?.recovery?.fresh);
+  f.local.set('offline-excluded.bin','discard');f.local.dirs.add('offline-empty');f.remote.failPath=null;f.remote.reset();
+  const next=f.make(f.saved);await next.sync();assert.equal(next.progress.phase,'idle',next.progress.error);
+  assert.equal(f.local.files.has('offline-excluded.bin'),false);assert.equal(f.local.dirs.has('offline-empty'),false);
+  assert.equal(f.remote.calls.some(c=>c.method==='GET'&&c.path==='done.md'),false);readOnly(f.remote);
+});

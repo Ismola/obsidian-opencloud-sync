@@ -2,6 +2,20 @@ purpose:
   stands_in_for: OpenCloud WebDAV and per-client connection conditions, using the repository's existing indexed model behind loopback HTTP.
   unblocks: Reproducible sync-engine races, ambiguous commits, slow links and offline recovery without changing production notes.
 assumptions:
+  - id: retained-folder-index-lag
+    status: supported
+    claim: Physical empty folders are retried instead of forgotten when the visible local index still contains moved children.
+    reason: A third retry result preserves pending folder jobs and parents; one-time migration repairs already tracked orphan folders. Ordinary unsynchronized contents remain protected.
+    verification: Shipping adapter tests, restart tests, 8,756 injected folder retries in the 50,000-note workload and targeted native Linux Obsidian moves.
+    source: src/local.ts; src/engine.ts; tests/local-folders.test.ts; artifacts/stress-folder-reset-0.1.19.json; artifacts/obsidian-folder-reset-0.1.19.json
+    updated_at: '2026-12-22'
+  - id: explicit-fresh-reset-only-configuration
+    status: supported
+    claim: A newly confirmed local reset clears all content, preserves only active Obsidian configuration and rebuilds selected NAS files without NAS writes.
+    reason: The user explicitly selected this behavior on 2026-12-22. Persisted clearing/restoring phases and an independent fresh marker recover after interruption or cache corruption; final pruning removes offline arrivals without redownloading finished notes.
+    verification: 278 automated tests, 50,000 notes/two HTTP clients and native reset with hidden/excluded files, unknown empty folders, injected GET 403 and corrupt-cache offline restart. No physical iPhone test.
+    source: tests/reset-local.test.ts; tests/attachments.test.ts; scripts/obsidian-live.py; artifacts/obsidian-folder-reset-0.1.19.json
+    updated_at: '2026-12-22'
   - id: built-in-sse-basic-stream
     status: supported
     claim: OpenCloud 9.3.0 exposes the built-in notification SSE path and accepts the existing app credential in native Linux Obsidian streaming fetch.
@@ -122,6 +136,11 @@ assumptions:
     source: scripts/network-fixture.ts; artifacts/obsidian-network.json; docs/TESTING.md
     updated_at: '2026-12-10'
 fingerprints:
+  - id: folder-reset-0119
+    date: '2026-12-22'
+    commit: Version 0.1.19 based on 3fbbe3e; correctness evidence and implementation are committed together.
+    cli: Existing indexed HTTP fixture and native Linux Obsidian. Actual full-reset downloads use HTTP; initial workload priming bypasses it. Folder lag, GET 403 and cache truncation are explicitly injected.
+    limitations: Initial native attempt encountered real HTTP 425 on a staging MOVE and did not pass. Final targeted native run skips legacy smoke checks; iPhone hardware remains untested. All live mutations are isolated and cleaned up.
   - id: hybrid-0118
     date: '2026-12-11'
     commit: Version 0.1.18 based on e0af6fcb726e7a1f0b5ab43e9228e812fa36160f; publication authorized after local validation. Evidence and implementation are committed together.

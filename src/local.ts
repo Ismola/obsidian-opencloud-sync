@@ -1,7 +1,7 @@
 import { App, TFile, TFolder, normalizePath } from 'obsidian';
 import type { FileReference, LocalEntry, LocalVault } from './types';
 import { CONFLICT_DIR, generatedConflictFolder, reserved, safePath } from './rules';
-import { arrayBuffer, bytesEqual } from './util';
+import { arrayBuffer, bytesEqual, SyncStoppedError } from './util';
 import { canvasLinks,referencePath } from './references';
 
 export class ObsidianVault implements LocalVault {
@@ -36,7 +36,7 @@ export class ObsidianVault implements LocalVault {
     try {const links=canvasLinks(await this.app.vault.cachedRead(file));if(this.canvasRevisions.get(path)===revision&&this.app.vault.getAbstractFileByPath(path)===file)this.updateLinks(file,links);}catch{/* A partial editor write is retried on its next modify event. */}
   }
   refreshEmbeds(file:TFile):void {
-    if(!this.allowed(file.path))return;
+    if(!this.allowed(file.path)||this.app.vault.getAbstractFileByPath(file.path)!==file)return;
     const previous=this.noteImages.get(file.path)??new Set<string>();
     const next=new Set<string>();
     for(const embed of this.app.metadataCache.getFileCache(file)?.embeds??[]) {
@@ -116,25 +116,68 @@ export class ObsidianVault implements LocalVault {
       await this.app.vault.rename(file,normalizePath(to));
     } finally {this.applying.delete(from);this.applying.delete(to);}
   }
-  async removeEmptyFolder(path:string):Promise<boolean> {
+  async removeEmptyFolder(path:string):Promise<boolean|'retry'> {
     safePath(path);if(!this.allowed(path))return false;
     const folder=this.app.vault.getAbstractFileByPath(path);
-    if(folder&&(!(folder instanceof TFolder)||folder.children.length))return false;
+    if(folder&&!(folder instanceof TFolder))return false;
     const adapter=this.app.vault.adapter;
     if(!await adapter.exists(path))return true;
-    if(!(folder instanceof TFolder))return false;
     // Vault children omit hidden files. Check physical contents too. Obsidian's
     // desktop rmdir(false) rejects even empty folders, while mobile ignores the
     // flag. Use recoverable trash, never a recursive permanent deletion: a file
     // arriving between the check and the move must remain recoverable.
     const empty=async()=>{const items=await adapter.list(path);return !items.files.length&&!items.folders.length;};
     if(!await empty())return false;
+    // Mobile vault events can lag behind a completed move/removal. Physical
+    // emptiness with stale/missing index entries must remain queued, not be
+    // mistaken for a deliberately preserved nonempty folder.
+    if(!(folder instanceof TFolder)||folder.children.length)return 'retry';
     try {await this.app.vault.trash(folder,true);} catch(error) {
       if(!await adapter.exists(path))return true;
       if(!await empty())return false;
       throw error;
     }
-    return !await adapter.exists(path);
+    return await adapter.exists(path)?'retry':true;
+  }
+  /** Explicit fresh reset: all content, including ignored/hidden files, except
+   * the active configuration and its ancestors. Never used by ordinary sync. */
+  async resetContent(stopped:()=>boolean,progress:(path:string)=>void,keep?:ReadonlySet<string>):Promise<void> {
+    const config=this.app.vault.configDir,adapter=this.app.vault.adapter;
+    safePath(config);
+    const keptFolders=new Set<string>();
+    for(let path of keep??[])while(path.includes('/')){path=path.slice(0,path.lastIndexOf('/'));if(keptFolders.has(path))break;keptFolders.add(path);}
+    const protectedPath=(path:string)=>path===config||path.startsWith(config+'/');
+    const visit=async(path:string):Promise<void>=>{
+      if(stopped())throw new SyncStoppedError();
+      if(path){safePath(path);if(protectedPath(path))return;}
+      const entries=await adapter.list(path);
+      for(const file of entries.files){
+        safePath(file);if(protectedPath(file)||keep?.has(file))continue;
+        if(stopped())throw new SyncStoppedError();
+        this.applying.add(file);
+        try {
+          const item=this.app.vault.getAbstractFileByPath(file);
+          if(item instanceof TFile)await this.app.vault.delete(item);
+          else if(!item)await adapter.remove(file);
+          else throw new Error('A file became a folder during local reset; retrying.');
+          this.forgetNote(file);progress(file);
+        } finally {this.applying.delete(file);}
+      }
+      for(const folder of entries.folders)await visit(folder);
+      if(path&&!config.startsWith(path+'/')&&!keptFolders.has(path)){
+        if(stopped())throw new SyncStoppedError();
+        const remaining=await adapter.list(path);
+        if(remaining.files.length||remaining.folders.length)throw new Error('Local contents changed during reset; retrying.');
+        const item=this.app.vault.getAbstractFileByPath(path);
+        if(item instanceof TFolder)await this.app.vault.delete(item,true);
+        // Hidden folders have no TFolder. Full reset explicitly authorizes
+        // their removal; this recursive API is never used by normal cleanup.
+        else if(await adapter.exists(path))await adapter.rmdir(path,true);
+        progress(path);
+      }
+    };
+    await visit('');
+    if(!keep){this.noteImages.clear();this.references.clear();this.noteLinks.clear();this.linkedPaths.clear();this.flatLinks=undefined;this.referenceVersion++;}
   }
   async cleanupConflicts(activeCopies:string[],resolvedCopies?:string[]):Promise<void> {
     const root=this.app.vault.getAbstractFileByPath(CONFLICT_DIR);

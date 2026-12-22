@@ -22,6 +22,7 @@ jobs:
       - run: DOWNLOAD_NOTES=4000 DOWNLOAD_REPORT=artifacts/downloads-ci.json npm run test:downloads
       - run: ATTACHMENT_NOTES=2000 ATTACHMENT_FILES=400 ATTACHMENT_REPORT=artifacts/attachments-ci.json npm run test:attachments
       - run: HYBRID_NOTES=2000 HYBRID_REPORT=artifacts/hybrid-ci.json npm run test:hybrid
+      - run: RESET_NOTES=2000 RESET_REPORT=artifacts/reset-ci.json npm run test:reset
       - run: npm run build
       - name: Check runtime has no Node imports
         run: node scripts/check-bundle.mjs

@@ -89,3 +89,27 @@ test('an optional bulk deletion guard runs before removing folders',async()=>{
   assert.equal(f.local.files.has('old/a.md'),true);f.config.remoteDeletionLimit=0;
   await sync(f.engine);assert.equal(f.local.dirs.has('old'),false);
 });
+
+test('mobile index lag retains empty folder jobs and parents across a restart',async()=>{
+  const f=fixture();f.remote.set('old/deep/note.md','NAS');await sync(f.engine);
+  removeFolder(f.remote,'old');
+  const remove=f.local.removeEmptyFolder.bind(f.local);
+  f.local.removeEmptyFolder=async path=>path==='old/deep'?'retry':remove(path);
+  await f.engine.sync();assert.equal(f.engine.progress.phase,'retrying');
+  assert.deepEqual(new Set(f.engine.state.pendingFolders),new Set(['old/deep','old']));
+  f.local.removeEmptyFolder=remove;
+  const restarted=f.create();await sync(restarted);
+  assert.equal(f.local.dirs.has('old/deep'),false);assert.equal(f.local.dirs.has('old'),false);
+  assert.equal(restarted.pendingFolders,0);assert.equal(f.local.files.has('old/deep/note.md'),false);
+});
+
+test('an upgrade repairs managed orphan folders even when remote ETags are unchanged',async()=>{
+  const f=fixture();f.remote.set('current/note.md','NAS');await sync(f.engine);
+  const state=structuredClone(f.engine.state);delete state.folderCleanupVersion;
+  state.managedFolders=[...state.managedFolders??[],'legacy','legacy/deep'];
+  f.local.dirs.add('legacy');f.local.dirs.add('legacy/deep');
+  const engine=new SyncEngine(f.config,'fake',f.local,f.remote.transport,state,async()=>{});
+  await sync(engine);assert.equal(f.local.dirs.has('legacy'),false);assert.equal(f.local.dirs.has('legacy/deep'),false);
+  f.remote.reset();f.local.reads=0;await sync(engine);
+  assert.equal(f.remote.calls.length,1);assert.equal(f.local.reads,0);
+});

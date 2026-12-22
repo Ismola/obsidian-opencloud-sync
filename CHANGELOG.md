@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.19 — Folder cleanup and fresh NAS reset — 2026-12-22
+
+- Retain and retry empty-folder cleanup when the visible vault index lags behind
+  physical moves, including across restart. Repair previously tracked orphan
+  folders once, without adding work to unchanged polls.
+- Reset local from NAS now empties all local content and downloads again, keeping
+  only active Obsidian configuration. Excluded/upload-only files, hidden content,
+  old conflicts and unknown empty folders are removed without backups.
+- Persist full-reset intent through interruptions and corrupt-cache recovery;
+  clear old baselines and prune offline arrivals before completing. The reset
+  performs no NAS writes. Ordinary sync retains its conservative safeguards.
+
 ## 0.1.18 — Hybrid event-driven synchronization — 2026-12-11
 
 - Add authenticated, cancellable SSE detection using OpenCloud's built-in

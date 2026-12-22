@@ -112,21 +112,30 @@ select Hybrid in settings.
 
 ## Reset local from NAS
 
-Use **Reset local from NAS** under dashboard **Details**, or in settings when you want to discard
-local changes and rebuild synchronization from the NAS. The confirmation explains
-that this **permanently replaces local files and deletes local-only files, without
-backups or local trash**. It applies to **Both ways** and **Download only** rules;
-excluded files, upload-only files and Obsidian settings remain in place. Attachment
-reference and download-size filters also apply during recovery.
-The recovery itself sends only metadata requests and downloads to the NAS.
+Use **Reset local from NAS** under dashboard **Details**, or in settings, to
+rebuild this device from an empty vault. After complete remote discovery it
+permanently deletes **all local content**, including excluded/upload-only files,
+hidden content, old conflicts and empty folders. **Only the active Obsidian
+configuration directory and its ancestors are preserved**: plugin settings and
+credentials remain available. No backup or local trash is created.
 
-The button stops current work, clears the discovery cache and rebuilds it. No
-local files are replaced or removed until remote discovery completes; an omitted
-note is probed individually before treating it as absent. Recovery progress and
-pending errors appear in the dashboard. Pause, offline periods and plugin restarts
-retain recovery mode, including a separate marker if the large cache is corrupted.
-Normal two-way sync resumes after recovery finishes. This explicit reset applies
-local removals even if ordinary deletion propagation is off.
+It then downloads the NAS files allowed by the current rules. Referenced-attachment
+and download-size limits still apply. The reset never uploads, moves or deletes
+anything on the NAS. It also clears the old synchronization baselines, so equal
+local files are downloaded again rather than reused.
+
+Incomplete discovery cannot start the destructive clearing phase. Pause, offline
+periods and plugin restarts retain the recovery mode and full-reset intent,
+including a separate marker if the main cache is corrupted. Finished downloads
+can be retained after a restart; a final cleanup removes local-only content that
+appeared during recovery. Normal two-way sync resumes only after completion.
+This explicit reset applies even if ordinary deletion propagation is off.
+
+Ordinary sync remains conservative: it preserves local-only/manual folders and
+unsynchronized contents. Old synchronized folders confirmed absent from the NAS
+are removed once physically empty. A delayed local index leaves a retryable job
+instead of forgetting the folder; existing tracked orphan folders are repaired
+once after upgrading to 0.1.19.
 
 ## File explorer status
 

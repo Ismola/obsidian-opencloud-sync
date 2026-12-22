@@ -1,0 +1,61 @@
+{
+  "platform": "Obsidian 1.15.1, Linux desktop, real OpenCloud NAS",
+  "pluginVersion": "0.1.19",
+  "hybridFixture": false,
+  "bundleSha256": "41158e790497a00f28c0301a7b93f735deea719d4e78e2a83270af7d5437270f",
+  "results": [
+    {
+      "name": "startup",
+      "plugin_loaded": true
+    },
+    {
+      "name": "nested_nas_move_cleans_old_folders_after_injected_mobile_index_lag",
+      "passed": true,
+      "injectedLagChecks": 2
+    },
+    {
+      "name": "upgrade_repairs_previously_forgotten_managed_empty_folders",
+      "passed": true
+    },
+    {
+      "name": "reset_confirmation_explains_permanent_replacement_and_cancel_has_no_effect",
+      "passed": true
+    },
+    {
+      "name": "dashboard_reset_interrupts_sync_restores_healthy_files_and_deletes_local_only_without_trash_or_nas_writes",
+      "passed": true
+    },
+    {
+      "name": "offline_reset_survives_plugin_reload_and_corrupt_cache_then_resumes_without_backups_or_nas_writes",
+      "passed": true,
+      "injected_get_status": 403,
+      "cache_deliberately_truncated": true
+    },
+    {
+      "name": "reset_button_narrow_layout",
+      "passed": true,
+      "width": 390,
+      "overflow": false,
+      "buttonHeight": 44,
+      "buttonWidth": 276
+    },
+    {
+      "name": "ordinary_two_way_sync_resumes_after_successful_reset",
+      "passed": true
+    },
+    {
+      "name": "dashboard_layout",
+      "desktop_width": 1200,
+      "narrow_desktop_width": 390
+    },
+    {
+      "name": "read_only_probe_transient_errors",
+      "count": 0
+    }
+  ],
+  "limitations": [
+    "Android/iOS hardware not tested.",
+    "Screenshots of narrow desktop layout do not constitute mobile hardware testing.",
+    "One GET 403, a hung metadata transport and a truncated cache are deliberately injected for local recovery checks."
+  ]
+}

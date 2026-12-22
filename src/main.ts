@@ -82,14 +82,14 @@ export default class OpenCloudSync extends Plugin {
     // A separate, small barrier survives a partially written/corrupt large
     // cache. It is removed only after committing successful recovery.
     if(await this.app.vault.adapter.exists(this.recoveryPath)) {
-      const marker=JSON.parse(await this.app.vault.adapter.read(this.recoveryPath)) as {target:string;startedAt:number};
+      const marker=JSON.parse(await this.app.vault.adapter.read(this.recoveryPath)) as {target:string;startedAt:number;fresh?:boolean};
       if(typeof marker.target!=='string'||!Number.isFinite(marker.startedAt))throw new Error('Invalid recovery marker. Use Reset local from NAS to restart recovery.');
       this.recoveryBarrier=marker.target;
       if(sameRemoteTarget(marker.target,targetKey(this.settings))) {
         const restored=state?.target===marker.target?state:emptyState(marker.target);
         // If the cache says completed but the commit was interrupted, replay
         // recovery safely rather than starting ordinary uploads.
-        restored.recovery??={stage:'discovering',startedAt:marker.startedAt};
+        restored.recovery??={stage:'discovering',startedAt:marker.startedAt,...(marker.fresh?{fresh:true as const}:{})};
         return restored;
       }
     }
@@ -114,7 +114,7 @@ export default class OpenCloudSync extends Plugin {
   private persist(state:State):Promise<void> {
     const snapshot=JSON.stringify(state);
     const pending=JSON.stringify({target:state.target,paths:state.pendingPaths??[]});
-    const recovery=state.recovery?JSON.stringify({target:state.target,startedAt:state.recovery.startedAt}):undefined;
+    const recovery=state.recovery?JSON.stringify({target:state.target,startedAt:state.recovery.startedAt,...(state.recovery.fresh?{fresh:true}:{})}):undefined;
     const task=this.writeQueue.catch(()=>undefined).then(async()=>{
       if(recovery&&this.recoveryBarrier!==state.target){await this.app.vault.adapter.write(this.recoveryPath,recovery);this.recoveryBarrier=state.target;}
       await this.app.vault.adapter.write(this.statePath,snapshot);
@@ -142,7 +142,7 @@ export default class OpenCloudSync extends Plugin {
       const response=await requestUrl({...request,throw:false});
       return {status:response.status,headers:response.headers,data:response.arrayBuffer};
     },this.saved,state=>this.persist(state),progress=>this.update(progress),path=>this.explorer?.changed(path),(target,paths)=>this.persistQueue(target,paths));
-    if(resetLocal)await this.engine.beginRecovery();
+    if(resetLocal)await this.engine.beginRecovery(true);
     this.explorer?.configure();
     const engine=this.engine;
     const filter=new RemoteEventFilter(this.settings.spaceId,engine.state,path=>engine.rules.mode(path)==='ignore',()=>engine.pending>0);

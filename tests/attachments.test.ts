@@ -202,3 +202,13 @@ test('an oversized body with lying metadata is refused without blocking healthy 
   await f.engine.sync();assert.equal(f.local.text('healthy.txt'),'healthy');assert.equal(f.local.files.has('asset.pdf'),false);assert.equal(f.engine.pending,1);assert.match(f.engine.progress.error,/size limit/);
   await assert.rejects(f.engine.client.download('asset.pdf',remote.tags.get('asset.pdf')!,1024),DavDownloadLimitError);
 });
+
+test('fresh NAS reset rebuilds references from restored notes and keeps only eligible referenced assets',async()=>{
+  const f=fixture();f.local.declare('old-local.md',['Media/old-only.pdf']);f.local.set('old-local.md','discard');
+  f.local.declare('Notes/remote.md',['Media/referenced.pdf']);
+  f.remote.set('Notes/remote.md','[PDF](../Media/referenced.pdf)');f.remote.set('Media/referenced.pdf','NAS PDF');f.remote.set('Media/old-only.pdf','never select from discarded note');
+  await f.engine.beginRecovery(true);await settle(f.engine);
+  assert.equal(f.local.files.has('old-local.md'),false);assert.equal(f.local.files.has('Media/old-only.pdf'),false);
+  assert.equal(f.local.text('Notes/remote.md'),'[PDF](../Media/referenced.pdf)');assert.equal(f.local.text('Media/referenced.pdf'),'NAS PDF');
+  assert.equal(f.engine.state.recovery,undefined);assert.ok(f.remote.calls.every(c=>['GET','PROPFIND'].includes(c.method)));
+});

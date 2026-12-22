@@ -98,9 +98,10 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 
 - Explicit Reset local from NAS is a persisted read-only-on-NAS recovery mode.
   Per user instruction, replace local download-capable files and permanently
-  remove local-only files without backups/trash. Preserve excluded/upload-only
-  files and configuration. Complete discovery plus direct absent-file probes are
-  required before removals; retain recovery mode after errors/restarts. Persist
+  remove all local content without backups/trash, including excluded/upload-only
+  and hidden files. User explicitly chose to preserve only the active Obsidian
+  configuration and its ancestors. Complete discovery is required before clearing;
+  persist full-reset intent in the small barrier and retain it after errors/restarts. Persist
   a separate small barrier before requests and remove it only after completion.
   Checkpoint by elapsed time, not whole-cache writes per recovered file.
 - Conflict refresh reads targeted paths without invalidating the directory cache
@@ -124,8 +125,11 @@ Electron, filesystem or operating-system modules into the plugin bundle.
 - Remote note deletion uses normal WebDAV DELETE; OpenCloud manages retention.
   After remote moves/deletions, prune only known synced local folders confirmed
   absent remotely, after complete discovery. Check vault and physical contents;
-  use recoverable Obsidian trash, never permanent recursive folder deletion.
-  Preserve hidden/manual/unsynced contents and persist failed folder checks.
+  use recoverable Obsidian trash, never permanent recursive folder deletion during
+  normal sync. Explicit full reset may permanently clear hidden folders only
+  after checking configuration protection and physical contents.
+  Preserve hidden/manual/unsynced contents during normal sync. Distinguish stale
+  index retries from retained nonempty folders and persist pending folder jobs.
   Invalidate all missing upload ancestors after HTTP 409, without clearing the
   remote tree. Show pending paths and retry reasons without extra I/O.
   Clean resolved conflict copies and empty generated folders, preserving pending

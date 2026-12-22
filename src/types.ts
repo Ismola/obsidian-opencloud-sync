@@ -39,7 +39,8 @@ export interface State {
   pendingFolders?:string[];
   staging?:string[];
   managedFolders?:string[];
-  recovery?:{stage:'discovering'|'restoring';startedAt:number};
+  folderCleanupVersion?:1;
+  recovery?:{stage:'discovering'|'clearing'|'restoring';startedAt:number;fresh?:true};
   lastRecovery?:{completedAt:number};
 }
 export function emptyState(target: string): State {
@@ -50,7 +51,9 @@ export interface LocalVault {
   list(): LocalEntry[]; stat(path: string): Promise<LocalEntry | null>;
   read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array, expected?: Uint8Array | null, preserveBinary?:boolean): Promise<void>;
   trash(path: string): Promise<void>; remove(path:string,expected:Uint8Array):Promise<void>; embedded(path: string): boolean;
-  removeEmptyFolder?(path:string):Promise<boolean>;
+  // false preserves real contents; retry retains work while the vault index settles.
+  removeEmptyFolder?(path:string):Promise<boolean|'retry'>;
+  resetContent?(stopped:()=>boolean,progress:(path:string)=>void,keep?:ReadonlySet<string>):Promise<void>;
   cleanupConflicts?(activeCopies:string[],resolvedCopies?:string[]):Promise<void>;
   move?(from:string,to:string,expected:Uint8Array):Promise<void>;
   readonly referenceVersion?:number;

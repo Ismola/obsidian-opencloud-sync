@@ -2,7 +2,8 @@
 
 Version 0.1.18 introduces hybrid detection on top of the existing 0.1.17
 transfer engine. It does not change the remote format, file rules, ETag cache,
-conflict representation or destructive-reset semantics.
+conflict representation. Version 0.1.19 updates folder cleanup and explicit-reset
+semantics as described below.
 
 ## Previous architecture and reusable components
 
@@ -120,3 +121,21 @@ not add a new focus activation; the focus option defaults on only for fresh setu
 
 See [SSE configuration, compatibility and diagnosis](SSE.md),
 [testing](TESTING.md) and [performance](PERFORMANCE.md).
+
+## Folder cleanup and explicit fresh reset (0.1.19)
+
+The local folder adapter returns removed, retained-nonempty or retry. A physical
+empty folder with stale/missing index objects retains its queued path. Parents
+wait for pending descendants; retries survive restart. A one-time cache marker
+requeues known managed orphans from earlier versions. Unknown/manual/hidden
+contents remain protected during ordinary sync.
+
+A new reset starts with persisted `fresh` intent, complete remote discovery,
+then a persisted `clearing` phase. Physical traversal permanently removes every
+local item except active Obsidian configuration and its ancestors. After clearing,
+old baselines/conflicts/reference selection are reset and guarded remote downloads
+rebuild the vault. Completion prunes offline arrivals while keeping restored
+files, without downloading finished work again. The small independent recovery
+marker includes fresh intent so a corrupt main cache cannot resume ordinary
+uploads. Older selective recovery states remain selective until a new explicit
+reset is confirmed. No server mutation is issued while recovery is active.

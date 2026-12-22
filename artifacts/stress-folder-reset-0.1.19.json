@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-22T11:32:18.753Z",
+  "notes": 50000,
+  "clients": 2,
+  "orphanFoldersPerClient": 5000,
+  "interruptedAfterDownloads": 100,
+  "movedRoots": 6,
+  "injectedFolderIndexRetries": 8756,
+  "restoredMs": 97429,
+  "elapsedMs": 103713,
+  "peakRssMiB": 1626,
+  "warm": [
+    {
+      "requests": 1,
+      "reads": 0,
+      "persists": 0
+    },
+    {
+      "requests": 1,
+      "reads": 0,
+      "persists": 0
+    }
+  ],
+  "passed": true,
+  "limitations": [
+    "Initial fixture priming bypasses HTTP; full reset downloads and moves use loopback HTTP.",
+    "In-memory vault adapters with injected index lag, not physical iPhone hardware."
+  ]
+}

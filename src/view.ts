@@ -75,7 +75,7 @@ export class SyncStatusView extends ItemView {
     const labels={paused:'Synchronization paused',idle:p.conflicts?'Review conflicting notes':'Everything is up to date',retrying:'Waiting to retry',checking:'Checking connection',discovering:'Discovering remote folders',uploading:'Uploading',downloading:'Downloading',moving:'Moving local notes',error:'Connection needs attention'};
     const recovering=!!this.plugin.engine?.state.recovery;
     state.createEl('strong',{text:recovering?'Restoring local from NAS':this.plugin.engine?.bulkResolution?.active?'Resolving conflicts':labels[p.phase]});
-    if(recovering)summary.createEl('p',{text:'NAS versions replace local files. Recovery resumes automatically after interruptions.',cls:'ocs-muted'});
+    if(recovering)summary.createEl('p',{text:'Rebuilding local content from the NAS. Recovery resumes automatically after interruptions.',cls:'ocs-muted'});
     if(p.current)summary.createEl('p',{text:p.current,cls:'ocs-current'});
     if(p.error)summary.createEl('p',{text:p.error,cls:'ocs-error'});
     if(detection.mode==='realtime'&&['ERROR','UNSUPPORTED','RECONNECTING','OFFLINE'].includes(detection.sse))summary.createEl('p',{text:'Live updates unavailable. Safety checks remain active; see Details.',cls:'ocs-muted'});
@@ -124,7 +124,7 @@ export class SyncStatusView extends ItemView {
     const retry=wakeSetting.descEl.createEl('button',{text:'Retry',cls:'ocs-awake-retry'});retry.onclick=()=>this.awake?.retry();this.renderAwakeStatus();
     const recovery=remote.createDiv({cls:'ocs-recovery'});
     const recoveryText=recovery.createDiv();recoveryText.createEl('strong',{text:'Recover a stuck sync'});
-    recoveryText.createEl('p',{text:'Replace local files from the NAS. Local-only notes are deleted permanently. No backup.',cls:'ocs-muted'});
+    recoveryText.createEl('p',{text:'Empty local content and download again. Only Obsidian configuration is kept. No backup.',cls:'ocs-muted'});
     if(this.plugin.engine?.state.lastRecovery&&!recovering)recoveryText.createEl('p',{text:'Last reset: '+new Date(this.plugin.engine.state.lastRecovery.completedAt).toLocaleString(),cls:'ocs-muted'});
     const reset=recovery.createEl('button',{text:'Reset local from NAS',attr:{'data-reset-local':'true'}});reset.disabled=this.plugin.resetting;
     reset.onclick=()=>new RecoveryModal(this.app,this.plugin).open();

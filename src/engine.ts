@@ -198,6 +198,12 @@ export class SyncEngine {
         this.progress.discovered=this.tree.files.size;
         for(const path of scan.changed)this.mark(path,false);
         if(complete)for(const path of scan.removedDirectories??[])this.queueFolder(path);
+        if(complete&&this.settings.syncDeletions&&this.state.folderCleanupVersion!==1){
+          // Repair known orphan folders forgotten by older boolean cleanup.
+          // Once per target; unchanged checks keep their one-request behavior.
+          for(const path of this.managedFolders)if(!this.state.directories[path])this.queueFolder(path);
+          this.state.folderCleanupVersion=1;needsSave=true;
+        }
         if(complete&&this.settings.syncDeletions)lastFailure=await this.confirmMissingFolders([...new Set([...(scan.removedDirectories??[]),...this.folders])].filter(path=>!this.state.directories[path]))||lastFailure;
         if(complete&&this.settings.syncDeletions&&this.local.move){const moved=await this.applyRemoteMoves();needsSave ||= moved>0;lastFailure=this.progress.error||lastFailure;}
         if(complete)needsSave=(await this.refreshReferences())||needsSave;
@@ -351,10 +357,11 @@ export class SyncEngine {
     return moved;
   }
   /** Persist the read-only recovery barrier before issuing any NAS requests. */
-  async beginRecovery():Promise<void> {
+  async beginRecovery(fresh=false):Promise<void> {
     if(this.running)throw new Error('Stop the current sync before starting recovery.');
     if(this.disposed)throw new SyncStoppedError();
-    this.state.recovery={stage:'discovering',startedAt:Date.now()};
+    if(fresh&&!this.local.resetContent)throw new Error('This vault adapter cannot perform a fresh local reset.');
+    this.state.recovery={stage:'discovering',startedAt:Date.now(),...(fresh?{fresh:true as const}:{})};
     this.tree.invalidate();this.dirty.clear();this.localDirty.clear();this.recheck.clear();this.retryReasons.clear();this.folders.clear();
     this.bulkResolution=undefined;this.initialized=false;this.absentFolders.clear();this.unavailableFolders.clear();
     // Events/polls may arrive while a large state file is being written. They
@@ -381,8 +388,20 @@ export class SyncEngine {
         if(recovery.stage==='restoring')for(const path of scan.changed)if(this.rules.download(path))this.mark(path,false);
         if(performance.now()-checkpoint>=5000){await this.save();checkpoint=performance.now();}
       }while(!complete);
-      await this.refreshReferences();
       this.progress.scanComplete=true;this.progress.foldersPending=0;this.progress.discovered=this.tree.files.size;
+      if(recovery.fresh&&recovery.stage==='discovering'){recovery.stage='clearing';await this.save();}
+      if(recovery.stage==='clearing'){
+        if(!this.local.resetContent)throw new Error('This vault adapter cannot perform a fresh local reset.');
+        await this.local.resetContent(()=>this.disposed,path=>{this.progress.current='Removing local: '+path;this.emit();});
+        this.state.baselines={};this.state.conflicts={};this.state.resolvedCopies=[];this.state.lastSuccess=0;
+        this.managedFolders.clear();this.folders.clear();this.dirty.clear();this.localDirty.clear();this.recheck.clear();this.retryReasons.clear();
+        this.referencedPaths.clear();this.referenceRevision=-1;this.referenceTree=-1;
+        this.progress.lastSuccess=0;this.state.folderCleanupVersion=1;
+        recovery.stage='restoring';
+        for(const path of this.tree.files.keys())if(this.rules.download(path))this.mark(path,false);
+        await this.save();checkpoint=performance.now();
+      }
+      await this.refreshReferences();
       if(recovery.stage==='discovering') {
         const paths=new Set([...this.local.list().map(file=>file.path),...this.tree.files.keys(),...Object.keys(this.state.baselines),...Object.keys(this.state.conflicts)]);
         for(const path of paths)if(this.rules.download(path))this.mark(path,false);
@@ -415,10 +434,14 @@ export class SyncEngine {
         if(performance.now()-checkpoint>=5000){await this.save();checkpoint=performance.now();}
       }
       if(this.disposed)throw new SyncStoppedError();
+      await this.refreshReferences();
       const folderError=await this.cleanupFolders(true);
       if(folderError)this.progress.error=folderError;
       const waiting=[...this.dirty.keys()].some(path=>this.rules.download(path));
       if(!waiting&&!this.folders.size) {
+        // Also remove excluded/local-only content created while recovery was
+        // interrupted, without re-downloading already restored notes.
+        if(recovery.fresh)await this.local.resetContent!(()=>this.disposed,path=>{this.progress.current='Removing local: '+path;this.emit();},new Set(Object.keys(this.state.baselines)));
         await this.save();await this.cleanupConflicts();
         this.state.lastRecovery={completedAt:Date.now()};
         this.state.lastSuccess=Date.now();this.progress.lastSuccess=this.state.lastSuccess;
@@ -494,7 +517,9 @@ export class SyncEngine {
         // A complete cached tree avoids an extra probe for retained parents.
         // Missing candidates need a confirmed 404, including after a restart.
         if(!this.state.directories[path]&&(this.absentFolders.has(path)||this.absentParent(path)||!await this.client.stat(path))) {
-          if(await this.local.removeEmptyFolder(path))this.managedFolders.delete(path);
+          const removed=await this.local.removeEmptyFolder(path);
+          if(removed==='retry')continue;
+          if(removed)this.managedFolders.delete(path);
           else if([...this.folders].some(child=>child.startsWith(path+'/')))continue;
         }
         this.folders.delete(path);
