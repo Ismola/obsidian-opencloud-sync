@@ -3,7 +3,10 @@
 An **Obsidian-only** plugin for fast, selective synchronization with your own
 OpenCloud server. Supports desktop and mobile APIs without a companion server.
 
-![OpenCloud Sync dashboard](docs/images/dashboard-desktop.png)
+[![Watch the OpenCloud Sync overview](docs/images/presentation-preview.jpg)](docs/videos/opencloud-sync-presentation.mp4)
+
+[Watch the 16-second overview](docs/videos/opencloud-sync-presentation.mp4) —
+Spanish narration, 1080p. See two-way sync, selective file rules and referenced attachments.
 
 ## What it does
 
